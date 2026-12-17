@@ -16,6 +16,7 @@ Minijuegos retro para matar el tiempo en el trabajo, en clase o donde sea que *d
 | **Invasores (franja)** | Lo mismo, pero en una franja finita pegada a la barra de tareas |
 | **Serpiente** | Come, crece y no te muerdas la cola |
 | **Ladrillos** | Rompe la pared con la pelota |
+| **Luchitas** | Peleas 1 contra 1 a 2 rondas ganadas, contra la compu o contra un amigo en el mismo teclado |
 
 ## 🚨 Botón del pánico
 
