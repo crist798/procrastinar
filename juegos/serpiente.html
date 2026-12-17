@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Serpiente</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;margin:auto}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../comun/panico.js"></script>
+<script>
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const N=20; // casillas por lado
+let T; // tamaño de casilla en píxeles
+function ajustar(){ T=Math.max(4,Math.floor(Math.min(innerWidth,innerHeight-30)/N)); cv.width=T*N; cv.height=T*N+30;
+  cv.style.marginTop=Math.max(0,(innerHeight-cv.height)/2)+'px'; }
+addEventListener('resize',ajustar); ajustar();
+
+let ac=null;
+function bip(f,d=0.06,tipo='square',vol=0.04){ if(Panico.activo)return;
+  try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=tipo;o.frequency.value=f;g.gain.value=vol;
+  o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
+
+let estado='titulo', pausa=false, cuerpo, dir, cola, comida, puntos, reloj, record=+localStorage.getItem('serpiente_record')||0;
+function empezar(){ cuerpo=[{x:8,y:10},{x:7,y:10},{x:6,y:10}]; dir={x:1,y:0}; cola=[]; puntos=0; reloj=0; pausa=false;
+  ponerComida(); estado='jugar'; }
+function ponerComida(){ do{ comida={x:Math.random()*N|0,y:Math.random()*N|0}; }while(cuerpo.some(c=>c.x===comida.x&&c.y===comida.y)); }
+
+const DIRS={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]};
+addEventListener('keydown',e=>{
+  if(DIRS[e.code]||e.code==='Space') e.preventDefault();
+  if((e.code==='Space'||e.code==='Enter')&&estado!=='jugar') return empezar();
+  if(e.code==='KeyP'&&estado==='jugar') pausa=!pausa;
+  if(e.code==='Backspace') Panico.ir('../index.html');
+  const d=DIRS[e.code]; if(d&&estado==='jugar'&&cola.length<3){
+    const ult=cola.length?cola[cola.length-1]:dir;
+    if(d[0]!==-ult.x||d[1]!==-ult.y) cola.push({x:d[0],y:d[1]});
+  }
+});
+addEventListener('pointerdown',()=>{ if(estado!=='jugar') empezar(); });
+Panico.on(a=>{ if(a&&estado==='jugar') pausa=true; });
+
+function actualizar(dt){
+  if(estado!=='jugar'||pausa||Panico.activo) return;
+  reloj+=dt; const intervalo=Math.max(0.05,0.14-puntos*0.002);
+  if(reloj<intervalo) return; reloj=0;
+  if(cola.length) dir=cola.shift();
+  const c={x:cuerpo[0].x+dir.x,y:cuerpo[0].y+dir.y};
+  if(c.x<0||c.y<0||c.x>=N||c.y>=N||cuerpo.some(p=>p.x===c.x&&p.y===c.y)){
+    estado='fin'; bip(120,0.6,'triangle',0.07);
+    if(puntos>record){record=puntos;localStorage.setItem('serpiente_record',record);} return;
+  }
+  cuerpo.unshift(c);
+  if(c.x===comida.x&&c.y===comida.y){ puntos++; bip(660); ponerComida(); } else cuerpo.pop();
+}
+function texto(t,x,y,tam,color='#fff'){ctx.fillStyle=color;ctx.font=`bold ${tam}px monospace`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y);}
+function dibujar(){
+  const W=cv.width; ctx.fillStyle='#000'; ctx.fillRect(0,0,W,cv.height);
+  ctx.fillStyle='#111'; ctx.fillRect(0,30,W,T*N);
+  texto(`PUNTOS ${puntos||0}   RÉCORD ${record}`,W/2,15,Math.max(10,T*0.7),'#33e6ff');
+  if(estado==='titulo'){
+    texto('SERPIENTE',W/2,30+T*N*0.35,T*2,'#33ff33');
+    texto('ESPACIO para jugar · flechas mover',W/2,30+T*N*0.55,Math.max(9,T*0.7));
+    texto('ESC pánico · P pausa · ⌫ menú',W/2,30+T*N*0.63,Math.max(9,T*0.6),'#aaa'); return;
+  }
+  ctx.fillStyle='#ff33cc'; ctx.fillRect(comida.x*T+T*0.2,30+comida.y*T+T*0.2,T*0.6,T*0.6);
+  cuerpo.forEach((p,i)=>{ ctx.fillStyle=i?'#33ff33':'#ffff33'; ctx.fillRect(p.x*T+1,30+p.y*T+1,T-2,T-2); });
+  if(pausa) texto('PAUSA · P para seguir',W/2,30+T*N/2,Math.max(10,T),'#ffff33');
+  if(estado==='fin') texto('FIN · ESPACIO para reintentar',W/2,30+T*N/2,Math.max(10,T*0.8),'#ff3322');
+}
+let antes=performance.now();
+(function bucle(t=antes){ const dt=Math.min(0.05,(t-antes)/1000); antes=t; actualizar(dt); dibujar(); requestAnimationFrame(bucle); })();
+</script>
+</body>
+</html>

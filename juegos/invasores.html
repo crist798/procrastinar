@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Invasores</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  canvas{display:block;margin:auto;image-rendering:pixelated}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../comun/panico.js"></script>
+<script>
+// ---------- Configuración ----------
+const BARRA = location.search.includes('barra') || location.hash.includes('barra');
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let GW, GH, SC; // ancho "a lo largo" y alto "hacia el jugador" en coordenadas de juego, escala
+const COLORES = ['#ff33cc','#9933ff','#33e6ff','#33ff33','#ffff33','#ff3322'];
+
+// Sprites originales (2 cuadros de animación cada uno)
+const SPR = [
+  [["..XXXX..",".X....X.","X..XX..X","X..XX..X",".X....X.","..XXXX..",".X.X.X..","X.....X."],
+   ["..XXXX..",".X....X.","X.XX...X","X.XX...X",".X....X.","..XXXX..","..X.X.X.",".X.....X"]],
+  [["X......X","XX.XX.XX","XXXXXXXX",".XX..XX.","..XXXX..","...XX...","..X..X..","........"],
+   ["........","...XX...","X.XXXX.X","XXX..XXX","XXXXXXXX","XX.XX.XX","X......X","........"]],
+  [["...XX...","..XXXX..",".X.XX.X.","XXXXXXXX","XXXXXXXX",".X....X.","X.X..X.X",".X....X."],
+   ["...XX...","..XXXX..",".X.XX.X.","XXXXXXXX","XXXXXXXX",".X....X.",".X.XX.X.","X......X"]],
+];
+let NAVE = ["....X....","...XXX...",".XXXXXXX.","XXXXXXXXX","XX.XXX.XX"];
+function rotar(s){ const h=s.length,w=s[0].length,r=[];
+  for(let c=0;c<w;c++){let f='';for(let i=h-1;i>=0;i--)f+=s[i][c];r.push(f);} return r; }
+if (BARRA) NAVE = rotar(NAVE); // en la barra la nave apunta a la derecha
+
+// ---------- Tamaño de pantalla ----------
+function ajustar(){
+  const W = innerWidth, H = innerHeight;
+  if (BARRA){ GW = 40; SC = H / GW; GH = Math.floor(W / SC); cv.width = W; cv.height = H; }
+  else { GW = 224; GH = 256; SC = Math.max(1, Math.min(W/GW, H/GH)); cv.width = GW*SC; cv.height = GH*SC; }
+  cv.style.marginTop = BARRA ? '0' : ((H - cv.height)/2) + 'px';
+}
+addEventListener('resize', ajustar); ajustar();
+
+// Juego en coords (x = a lo ancho, y = hacia el jugador). Normal: pantalla (x,y). Barra: girado.
+function aPantalla(x,y){ return BARRA ? [(GH - y)*SC, x*SC] : [x*SC, y*SC]; }
+function dibujarSprite(s,cx,cy,color){
+  const [px,py] = aPantalla(cx,cy); const h=s.length,w=s[0].length;
+  ctx.fillStyle=color;
+  for(let r=0;r<h;r++)for(let c=0;c<w;c++) if(s[r][c]==='X')
+    ctx.fillRect(Math.round(px+(c-w/2)*SC),Math.round(py+(r-h/2)*SC),Math.ceil(SC),Math.ceil(SC));
+}
+function rect(cx,cy,w,h,color){
+  const [px,py]=aPantalla(cx,cy); if(BARRA)[w,h]=[h,w];
+  ctx.fillStyle=color; ctx.fillRect(px-w*SC/2,py-h*SC/2,w*SC,h*SC);
+}
+
+// ---------- Sonido (Web Audio, funciona sin conexión) ----------
+let ac=null;
+function bip(f,d=0.08,tipo='square',vol=0.05){
+  if(Panico.activo) return;
+  try{ ac = ac || new AudioContext(); const o=ac.createOscillator(),g=ac.createGain();
+    o.type=tipo; o.frequency.value=f; g.gain.value=vol; o.connect(g); g.connect(ac.destination);
+    o.frequency.exponentialRampToValueAtTime(Math.max(40,f/3),ac.currentTime+d);
+    o.start(); o.stop(ac.currentTime+d);}catch(e){}
+}
+
+// ---------- Estado ----------
+let estado='titulo', puntos=0, vidas=3, oleada=1, record=+localStorage.getItem('invasores_record')||0;
+let jugador, bala, bombas, aliens, dir, paso, cuadro, explos, pausa=false, invulnerable=0;
+
+function nuevaOleada(){
+  const cols = BARRA ? 2 : 10, filas = BARRA ? Math.min(14, Math.floor(GH*0.45/14)) : 6;
+  const ex = BARRA ? 14 : 18, ey = BARRA ? 14 : 16;
+  const x0 = (GW - (cols-1)*ex)/2 - (BARRA?4:10), y0 = (BARRA ? 20 : 34) + Math.min(oleada-1,4)*(BARRA?10:6);
+  aliens=[];
+  for(let f=0;f<filas;f++)for(let c=0;c<cols;c++){
+    const tipo = BARRA ? f%3 : Math.floor(f/2)%3;
+    aliens.push({x:x0+c*ex, y:y0+f*ey, tipo, color: COLORES[f%COLORES.length], vivo:true});
+  }
+  dir=1; paso=0; cuadro=0; bombas=[]; bala=null;
+}
+function empezar(){
+  puntos=0; vidas=3; oleada=1; explos=[]; invulnerable=0;
+  jugador={x:GW/2, y:GH-(BARRA?8:20)}; nuevaOleada(); estado='jugar';
+}
+
+// ---------- Controles ----------
+const teclas={};
+addEventListener('keydown',e=>{
+  teclas[e.code]=true;
+  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if((e.code==='Space'||e.code==='Enter') && estado!=='jugar') empezar();
+  if(e.code==='KeyP' && estado==='jugar') pausa=!pausa;
+  if(e.code==='KeyM') Panico.ir(location.pathname + (BARRA ? '' : '?barra'));
+  if(e.code==='Backspace') Panico.ir('../index.html');
+});
+addEventListener('keyup',e=>teclas[e.code]=false);
+Panico.on(a=>{ if(a){ if(estado==='jugar') pausa=true; for(const k in teclas) teclas[k]=false; } });
+addEventListener('pointerdown',()=>{ if(estado!=='jugar') empezar(); else disparar(); });
+function disparar(){ if(!bala && estado==='jugar'){ bala={x:jugador.x,y:jugador.y-4}; bip(880,0.06); } }
+
+// ---------- Lógica ----------
+function actualizar(dt){
+  if(estado!=='jugar'||pausa||Panico.activo) return;
+  const menos = BARRA ? (teclas.ArrowUp||teclas.KeyW||teclas.ArrowLeft||teclas.KeyA)
+                      : (teclas.ArrowLeft||teclas.KeyA);
+  const mas   = BARRA ? (teclas.ArrowDown||teclas.KeyS||teclas.ArrowRight||teclas.KeyD)
+                      : (teclas.ArrowRight||teclas.KeyD);
+  const v = BARRA ? 45 : 90;
+  if(menos) jugador.x -= v*dt;
+  if(mas) jugador.x += v*dt;
+  jugador.x = Math.max(5, Math.min(GW-5, jugador.x));
+  if(teclas.Space) disparar();
+  if(invulnerable>0) invulnerable-=dt;
+
+  if(bala){ bala.y -= 260*dt; if(bala.y<0) bala=null; }
+
+  const vivos = aliens.filter(a=>a.vivo);
+  if(!vivos.length){ oleada++; bip(523,0.3,'triangle'); nuevaOleada(); return; }
+
+  // Marcha de los aliens: más rápido cuantos menos quedan
+  paso += dt;
+  const intervalo = Math.max(0.04, 0.55*vivos.length/aliens.length) / (1+0.12*(oleada-1));
+  if(paso>=intervalo){
+    paso=0; cuadro^=1; bip(cuadro?110:90,0.05,'square',0.03);
+    const borde = vivos.some(a=> (dir>0 && a.x>GW-6) || (dir<0 && a.x<6));
+    if(borde){ dir=-dir; vivos.forEach(a=>a.y += BARRA?6:6); }
+    else vivos.forEach(a=>a.x += dir*2);
+  }
+
+  // Bombas desde el alien más cercano al jugador de cada columna
+  if(Math.random() < dt*(0.8+oleada*0.3)){
+    const a = vivos[Math.floor(Math.random()*vivos.length)];
+    const frente = vivos.filter(b=>Math.abs(b.x-a.x)<3).sort((p,q)=>q.y-p.y)[0];
+    bombas.push({x:frente.x, y:frente.y+5});
+  }
+  bombas.forEach(b=>b.y += (BARRA?70:80)*dt);
+  bombas = bombas.filter(b=>b.y<GH);
+
+  // Colisiones
+  for(const a of vivos){
+    if(bala && Math.abs(bala.x-a.x)<5 && Math.abs(bala.y-a.y)<5){
+      a.vivo=false; bala=null; puntos += (3-a.tipo)*10 + 10*oleada;
+      explos.push({x:a.x,y:a.y,t:0.25,color:a.color}); bip(220,0.15,'sawtooth');
+    }
+    if(a.y > jugador.y-8){ return finJuego(); }
+  }
+  for(const b of bombas){
+    if(invulnerable<=0 && Math.abs(b.x-jugador.x)<5 && Math.abs(b.y-jugador.y)<4){
+      b.y=GH+10; vidas--; invulnerable=1.5;
+      explos.push({x:jugador.x,y:jugador.y,t:0.5,color:'#fff'}); bip(60,0.5,'sawtooth',0.08);
+      if(vidas<=0) return finJuego();
+    }
+  }
+  explos.forEach(e=>e.t-=dt); explos=explos.filter(e=>e.t>0);
+}
+function finJuego(){
+  estado='fin'; if(puntos>record){record=puntos; localStorage.setItem('invasores_record',record);}
+  bip(150,0.8,'triangle',0.08);
+}
+
+// ---------- Dibujo ----------
+function texto(t,x,y,tam,color='#fff',alin='left'){
+  ctx.fillStyle=color; ctx.font=`bold ${tam}px monospace`; ctx.textAlign=alin; ctx.textBaseline='middle';
+  ctx.fillText(t,x,y);
+}
+function dibujar(){
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,cv.width,cv.height);
+  const W=cv.width,H=cv.height;
+  if(estado==='titulo'){
+    if(BARRA){ texto('INVASORES  ·  ESPACIO jugar  ·  ↑↓ mover  ·  ESC pánico  ·  M modo ventana',H*0.3,H/2,H*0.35,'#33ff33'); }
+    else{
+      texto('INVASORES',W/2,H*0.25,W*0.1,'#33ff33','center');
+      [0,1,2].forEach(i=>dibujarSprite(SPR[i][(Date.now()/400|0)%2],GW/2-30+i*30,GH*0.45,COLORES[i*2]));
+      texto('ESPACIO / clic para jugar',W/2,H*0.62,W*0.045,'#fff','center');
+      texto('← → mover · ESPACIO disparar · P pausa',W/2,H*0.7,W*0.035,'#aaa','center');
+      texto('M modo barra · ESC pánico · ⌫ menú',W/2,H*0.76,W*0.035,'#aaa','center');
+      texto('RÉCORD '+record,W/2,H*0.86,W*0.04,'#ff33cc','center');
+    }
+    return;
+  }
+  for(const a of aliens) if(a.vivo) dibujarSprite(SPR[a.tipo][cuadro],a.x,a.y,a.color);
+  for(const e of explos){ const s=["X..X..X",".X.X.X.","..XXX..","XXX.XXX","..XXX..",".X.X.X.","X..X..X"]; dibujarSprite(s,e.x,e.y,e.color); }
+  if(!(invulnerable>0 && (Date.now()/100|0)%2)) dibujarSprite(NAVE,jugador.x,jugador.y,'#fff');
+  if(bala) rect(bala.x,bala.y,1,4,'#fff');
+  for(const b of bombas) rect(b.x,b.y,1,3,(Date.now()/80|0)%2?'#ff3322':'#ffff33');
+
+  // Marcador
+  const hud = `PUNTOS ${puntos}   RÉCORD ${record}   OLEADA ${oleada}   ${'♥'.repeat(vidas)}`;
+  if(BARRA) texto(hud,H*0.8,H*0.88,H*0.16,'#666');
+  else texto(hud,6,12,Math.max(10,SC*7),'#fff');
+  if(pausa) texto(BARRA?'PAUSA (P)':'PAUSA · P para seguir',W/2,H/2,BARRA?H*0.4:W*0.08,'#ffff33','center');
+  if(estado==='fin') texto('FIN DEL JUEGO · ESPACIO para reintentar',W/2,H/2,BARRA?H*0.35:W*0.045,'#ff3322','center');
+}
+
+// ---------- Bucle ----------
+let antes=performance.now();
+function bucle(t){ const dt=Math.min(0.05,(t-antes)/1000); antes=t; actualizar(dt); dibujar(); requestAnimationFrame(bucle); }
+requestAnimationFrame(bucle);
+</script>
+</body>
+</html>

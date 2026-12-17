@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ladrillos</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;margin:auto}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../comun/panico.js"></script>
+<script>
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const GW=240, GH=260; let SC;
+function ajustar(){ SC=Math.max(0.5,Math.min(innerWidth/GW,innerHeight/GH)); cv.width=GW*SC; cv.height=GH*SC;
+  cv.style.marginTop=(innerHeight-cv.height)/2+'px'; }
+addEventListener('resize',ajustar); ajustar();
+
+let ac=null;
+function bip(f,d=0.05,tipo='square',vol=0.04){ if(Panico.activo)return;
+  try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=tipo;o.frequency.value=f;g.gain.value=vol;
+  o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
+
+const COLORES=['#ff33cc','#9933ff','#33e6ff','#33ff33','#ffff33','#ff3322'];
+let estado='titulo', pausa=false, pala, bola, ladrillos, vidas, puntos, nivel, pegada, record=+localStorage.getItem('ladrillos_record')||0;
+const teclas={};
+
+function nuevoNivel(){ ladrillos=[]; for(let f=0;f<6;f++)for(let c=0;c<10;c++)
+  ladrillos.push({x:10+c*22,y:30+f*10,w:20,h:8,color:COLORES[f],vivo:true}); sacar(); }
+function sacar(){ pegada=true; bola={x:pala.x,y:GH-24,vx:0,vy:0}; }
+function lanzar(){ if(!pegada)return; pegada=false; const v=120+nivel*15; bola.vx=v*0.5*(Math.random()<.5?-1:1); bola.vy=-v; }
+function empezar(){ pala={x:GW/2,w:36}; vidas=3; puntos=0; nivel=1; pausa=false; nuevoNivel(); estado='jugar'; }
+
+addEventListener('keydown',e=>{ teclas[e.code]=true;
+  if(['Space','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if(e.code==='Space'||e.code==='Enter'){ if(estado!=='jugar') empezar(); else lanzar(); }
+  if(e.code==='KeyP'&&estado==='jugar') pausa=!pausa;
+  if(e.code==='Backspace') Panico.ir('../index.html');
+});
+addEventListener('keyup',e=>teclas[e.code]=false);
+addEventListener('mousemove',e=>{ if(estado==='jugar'&&!pausa){ const r=cv.getBoundingClientRect(); pala.x=(e.clientX-r.left)/SC; } });
+addEventListener('pointerdown',()=>{ if(estado!=='jugar') empezar(); else lanzar(); });
+Panico.on(a=>{ if(a){ if(estado==='jugar') pausa=true; for(const k in teclas) teclas[k]=false; } });
+
+function actualizar(dt){
+  if(estado!=='jugar'||pausa||Panico.activo) return;
+  if(teclas.ArrowLeft||teclas.KeyA) pala.x-=180*dt;
+  if(teclas.ArrowRight||teclas.KeyD) pala.x+=180*dt;
+  pala.x=Math.max(pala.w/2,Math.min(GW-pala.w/2,pala.x));
+  if(pegada){ bola.x=pala.x; return; }
+  bola.x+=bola.vx*dt; bola.y+=bola.vy*dt;
+  if(bola.x<2){bola.x=2;bola.vx*=-1;bip(300);} if(bola.x>GW-2){bola.x=GW-2;bola.vx*=-1;bip(300);}
+  if(bola.y<20){bola.y=20;bola.vy*=-1;bip(300);}
+  // pala
+  if(bola.vy>0&&bola.y>GH-22&&bola.y<GH-14&&Math.abs(bola.x-pala.x)<pala.w/2+2){
+    const v=Math.hypot(bola.vx,bola.vy), ang=(bola.x-pala.x)/(pala.w/2)*1.05;
+    bola.vx=v*Math.sin(ang); bola.vy=-v*Math.cos(ang); bip(440);
+  }
+  if(bola.y>GH){ vidas--; bip(90,0.5,'triangle',0.07);
+    if(vidas<=0){ estado='fin'; if(puntos>record){record=puntos;localStorage.setItem('ladrillos_record',record);} } else sacar(); }
+  for(const l of ladrillos){ if(!l.vivo) continue;
+    if(bola.x>l.x-2&&bola.x<l.x+l.w+2&&bola.y>l.y-2&&bola.y<l.y+l.h+2){
+      l.vivo=false; puntos+=10*nivel; bip(700+Math.random()*200);
+      const dx=Math.min(Math.abs(bola.x-l.x),Math.abs(bola.x-l.x-l.w)), dy=Math.min(Math.abs(bola.y-l.y),Math.abs(bola.y-l.y-l.h));
+      if(dx<dy) bola.vx*=-1; else bola.vy*=-1; break;
+    }
+  }
+  if(ladrillos.every(l=>!l.vivo)){ nivel++; bip(523,0.3,'triangle'); nuevoNivel(); }
+}
+function texto(t,x,y,tam,color='#fff'){ctx.fillStyle=color;ctx.font=`bold ${tam*SC}px monospace`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x*SC,y*SC);}
+function r(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x*SC,y*SC,w*SC,h*SC);}
+function dibujar(){
+  r(0,0,GW,GH,'#000');
+  if(estado==='titulo'){ texto('LADRILLOS',GW/2,90,22,'#33e6ff'); texto('ESPACIO / clic para jugar',GW/2,130,9);
+    texto('ratón o ← → · ESC pánico · P pausa · ⌫ menú',GW/2,145,7,'#aaa'); texto('RÉCORD '+record,GW/2,170,9,'#ff33cc'); return; }
+  texto(`PUNTOS ${puntos}  RÉCORD ${record}  NIVEL ${nivel}  ${'♥'.repeat(vidas)}`,GW/2,10,8);
+  for(const l of ladrillos) if(l.vivo) r(l.x,l.y,l.w,l.h,l.color);
+  r(pala.x-pala.w/2,GH-20,pala.w,4,'#fff'); r(bola.x-2,bola.y-2,4,4,'#fff');
+  if(pegada&&estado==='jugar') texto('ESPACIO para lanzar',GW/2,GH-50,8,'#888');
+  if(pausa) texto('PAUSA · P para seguir',GW/2,GH/2+20,10,'#ffff33');
+  if(estado==='fin') texto('FIN · ESPACIO para reintentar',GW/2,GH/2+20,10,'#ff3322');
+}
+let antes=performance.now();
+(function bucle(t=antes){ const dt=Math.min(0.03,(t-antes)/1000); antes=t; actualizar(dt); dibujar(); requestAnimationFrame(bucle); })();
+</script>
+</body>
+</html>

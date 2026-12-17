@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Procrastinar</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#ddd;font:15px monospace}
+  .juego{max-width:520px;margin:0 auto;padding:6vh 20px}
+  h1{color:#33ff33;font-size:28px;margin:0 0 4px} .sub{color:#777;margin-bottom:28px}
+  ul{list-style:none;padding:0;margin:0 0 30px} li{padding:8px 10px;cursor:pointer;border:1px solid transparent}
+  li.sel{border-color:#33ff33;color:#fff} li span{color:#777}
+  table{border-collapse:collapse;color:#999} td{padding:3px 14px 3px 0} td:first-child{color:#ffff33;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="juego">
+  <h1>PROCRASTINAR.EXE</h1>
+  <div class="sub">Juegos para matar el tiempo. Sin internet. Con botón del pánico.</div>
+  <ul id="lista">
+    <li data-ir="juegos/invasores.html">▸ Invasores <span>— dispara a los aliens</span></li>
+    <li data-ir="juegos/invasores.html?barra">▸ Invasores (franja) <span>— versión fina para la barra de tareas</span></li>
+    <li data-ir="juegos/serpiente.html">▸ Serpiente <span>— come y no te muerdas</span></li>
+    <li data-ir="juegos/ladrillos.html">▸ Ladrillos <span>— rompe la pared</span></li>
+  </ul>
+  <table>
+    <tr><td>↑ ↓ + ENTER</td><td>elegir juego</td></tr>
+    <tr><td>ESC</td><td>¡PÁNICO! cierra la ventana</td></tr>
+    <tr><td>TAB / Alt+Tab</td><td>se disfraza de Bloc de notas</td></tr>
+    <tr><td>F2</td><td>quitar el disfraz</td></tr>
+    <tr><td>F8</td><td>modo discreto (casi invisible)</td></tr>
+    <tr><td>⌫ Retroceso</td><td>volver a este menú</td></tr>
+  </table>
+</div>
+<script src="comun/panico.js"></script>
+<script>
+const items=[...document.querySelectorAll('#lista li')]; let sel=0;
+function marcar(){ items.forEach((li,i)=>li.classList.toggle('sel',i===sel)); }
+items.forEach((li,i)=>{ li.onmouseenter=()=>{sel=i;marcar();}; li.onclick=()=>Panico.ir(li.dataset.ir); });
+addEventListener('keydown',e=>{
+  if(e.key==='ArrowDown'){sel=(sel+1)%items.length;marcar();}
+  if(e.key==='ArrowUp'){sel=(sel+items.length-1)%items.length;marcar();}
+  if(e.key==='Enter') Panico.ir(items[sel].dataset.ir);
+});
+marcar();
+</script>
+</body>
+</html>

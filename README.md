@@ -1,1 +1,57 @@
-# procrastinar
+# PROCRASTINAR.EXE 🕹️
+
+Minijuegos retro para matar el tiempo en el trabajo, en clase o donde sea que *deberías* estar haciendo otra cosa.
+
+- **No necesitan internet.** Son archivos HTML normales: se abren en cualquier ordenador que tenga navegador.
+- **No hay nada que instalar.**
+- **Tienen botón del pánico.** 🚨
+
+> ⚠️ Proyecto de broma. No nos hacemos responsables de informes sin entregar, plazos vencidos ni jefes que se acercan por detrás.
+
+## Juegos
+
+| Juego | Qué hay que hacer |
+|---|---|
+| **Invasores** | Dispara a las filas de aliens antes de que lleguen abajo |
+| **Invasores (franja)** | Lo mismo, pero en una franja finita pegada a la barra de tareas |
+| **Serpiente** | Come, crece y no te muerdas la cola |
+| **Ladrillos** | Rompe la pared con la pelota |
+
+## 🚨 Botón del pánico
+
+| Tecla | Qué hace |
+|---|---|
+| `ESC` | **Cierra la ventana al instante** |
+| `TAB` | Se disfraza de *notas_reunion.txt - Bloc de notas* (también cambia el título y el icono de la barra de tareas) |
+| `Alt+Tab` / clic en otra ventana / minimizar | Se disfraza solo |
+| `F2` | Quita el disfraz (el juego queda en pausa: `P` para seguir) |
+| `F8` | **Modo discreto**: el juego se ve casi en blanco y en gris; hay que acercarse a la pantalla para ver qué es |
+| `Retroceso` | Volver al menú |
+
+Mientras está disfrazado puedes escribir en las "notas" como si estuvieras trabajando de verdad.
+
+## Cómo jugar
+
+1. Descarga el proyecto (**Code → Download ZIP**) y **descomprímelo** en una carpeta. Si abres los archivos desde dentro del zip no funciona.
+2. En Windows, doble clic en uno de estos:
+   - `jugar.bat` → menú de juegos en una ventana normal.
+   - `jugar-esquina.bat` → ventanita discreta en la esquina inferior derecha.
+   - `jugar-barra.bat` → los invasores en una franja justo encima de la barra de tareas.
+3. En Mac, Linux o si no quieres usar los `.bat`: abre `index.html` con el navegador.
+
+Los `.bat` abren el juego con Microsoft Edge en "modo app": una ventana propia, sin barra de direcciones y con su propio icono en la barra de tareas. Puedes hacer clic derecho en ese icono → **Anclar a la barra de tareas**.
+
+> Si Windows muestra "Windows protegió su PC", pulsa **Más información → Ejecutar de todas formas**. Son scripts de texto de pocas líneas: puedes abrirlos con el Bloc de notas (el de verdad) para ver lo que hacen.
+
+> Si abres `index.html` en una pestaña normal del navegador, `ESC` no puede cerrar la pestaña (los navegadores no lo permiten) y en su lugar la disfraza.
+
+## Estructura
+
+```
+index.html          menú
+juegos/             un archivo HTML por juego
+comun/panico.js     el botón del pánico, compartido por todos
+jugar*.bat          lanzadores para Windows
+```
+
+¿Quieres añadir un juego? Crea un HTML en `juegos/`, incluye `<script src="../comun/panico.js"></script>`, no actualices la lógica cuando `Panico.activo` sea `true`, y añádelo a la lista de `index.html`.
