@@ -6,6 +6,8 @@ Minijuegos retro para matar el tiempo en el trabajo, en clase o donde sea que *d
 - **No hay nada que instalar.**
 - **Tienen botón del pánico.** 🚨
 
+## ▶️ [Jugar en línea](https://crist798.github.io/procrastinar/)
+
 > ⚠️ Proyecto de broma. No nos hacemos responsables de informes sin entregar, plazos vencidos ni jefes que se acercan por detrás.
 
 ## Juegos
