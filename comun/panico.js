@@ -6,6 +6,9 @@
    Alt+Tab / cambiar de ventana / minimizar -> se disfraza solo
    F2          -> quitar el disfraz y volver al juego (queda en pausa)
    F8          -> modo discreto: casi invisible, hay que acercarse para verlo
+
+   En el teléfono: botones de menú, pausa y pánico arriba (o a la derecha si
+   está acostado). Para quitar el disfraz: 3 toques en la barra gris de abajo.
    ========================================================================== */
 (function () {
   const Panico = window.Panico = {
@@ -14,6 +17,14 @@
     oyentes: [],
     on(f) { this.oyentes.push(f); },
   };
+
+  // --- Teléfono: se activa si la pantalla es táctil o al primer toque ---
+  const HAY_JUEGO = !!document.querySelector('canvas');
+  Panico.tactil = matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const acostado = () => innerWidth > innerHeight;
+  // Espacio que le queda al juego después de los botones
+  Panico.ancho = () => innerWidth - (Panico.tactil && acostado() ? 52 : 0);
+  Panico.alto = () => innerHeight - (Panico.tactil && !acostado() ? 52 : 0);
 
   const TITULO_ORIGINAL = document.title;
   const TITULO_FALSO = 'notas_reunion.txt - Bloc de notas';
@@ -45,6 +56,23 @@
       font:15px Consolas,"Courier New",monospace; color:#000; background:#fff; }
     #panico-disfraz .estado { display:flex; justify-content:flex-end; gap:26px; padding:3px 16px;
       border-top:1px solid #e5e5e5; color:#444; font-size:12px; background:#f3f3f3; }
+    html.tactil #panico-disfraz .estado { padding:13px 16px; gap:18px; touch-action:manipulation;
+      user-select:none; -webkit-user-select:none; }
+    .solo-tactil { display:none !important; }
+    html.tactil .solo-tactil { display:revert !important; }
+    html.tactil .solo-teclado { display:none !important; }
+    #botones-tactiles { display:none; position:fixed; top:0; right:0; z-index:1000; gap:8px; padding:4px; }
+    html.tactil #botones-tactiles { display:flex; }
+    #botones-tactiles button { width:44px; height:44px; padding:10px; border:1px solid #444; border-radius:10px;
+      background:#1a1a1a; color:#ccc; touch-action:manipulation; }
+    #botones-tactiles svg { display:block; width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+    html.tactil.con-juego, html.tactil.con-juego body { touch-action:none; overscroll-behavior:none;
+      user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+    html.tactil.con-juego body { box-sizing:border-box; padding-top:52px; }
+    @media (orientation:landscape) {
+      html.tactil.con-juego body { padding-top:0; padding-right:52px; }
+      html.tactil.con-juego #botones-tactiles { flex-direction:column; }
+    }
   `;
   document.head.appendChild(css);
 
@@ -73,10 +101,93 @@
     '   - ',
   ].join('\r\n');
 
+  // --- Botones para el teléfono ---
+  const ICONOS = {
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    pausa: '<path d="M8 5v14M16 5v14"/>',
+    panico: '<path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h5"/>',
+  };
+  const botones = document.createElement('div');
+  botones.id = 'botones-tactiles';
+  function boton(icono, nombre, accion) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-label', nombre);
+    b.innerHTML = '<svg viewBox="0 0 24 24">' + ICONOS[icono] + '</svg>';
+    b.addEventListener('click', e => { e.stopPropagation(); b.blur(); accion(); });
+    botones.appendChild(b);
+  }
+  // Los juegos ya entienden estas teclas, así que el botón solo las "pulsa"
+  function pulsar(code) {
+    ['keydown', 'keyup'].forEach(t => dispatchEvent(new KeyboardEvent(t, { code: code, key: code, cancelable: true })));
+  }
+  if (HAY_JUEGO) {
+    boton('menu', 'Volver al menú', () => pulsar('Backspace'));
+    boton('pausa', 'Pausa', () => pulsar('KeyP'));
+  }
+  boton('panico', 'Pánico: disfrazar', () => Panico.disfrazar());
+  // que tocar un botón no cuente también como tocar el juego
+  botones.addEventListener('pointerdown', e => e.stopPropagation());
+
+  function activarTactil() {
+    document.documentElement.classList.add('tactil');
+    document.documentElement.classList.toggle('con-juego', HAY_JUEGO);
+  }
+  if (Panico.tactil) activarTactil();
+  else addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || Panico.tactil) return;
+    Panico.tactil = true; activarTactil(); dispatchEvent(new Event('resize'));
+  }, true);
+
+  // Evita zoom, scroll y clics de ratón "fantasma" mientras se juega con el dedo
+  if (HAY_JUEGO) document.addEventListener('touchstart', e => {
+    if (!e.target.closest('#botones-tactiles, #panico-disfraz')) e.preventDefault();
+  }, { passive: false });
+
+  // Gestos de un dedo para los juegos: inicio(), mover(dx,dy), toque(), fin()
+  Panico.gestos = function (g) {
+    let id = null, x = 0, y = 0, recorrido = 0, cuando = 0;
+    const soltar = () => { id = null; if (g.fin) g.fin(); };
+    addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' || Panico.activo || id !== null) return;
+      id = e.pointerId; x = e.clientX; y = e.clientY; recorrido = 0; cuando = performance.now();
+      if (g.inicio) g.inicio();
+    });
+    addEventListener('pointermove', e => {
+      if (e.pointerId !== id || Panico.activo) return;
+      const dx = e.clientX - x, dy = e.clientY - y; x = e.clientX; y = e.clientY;
+      recorrido += Math.abs(dx) + Math.abs(dy);
+      if (g.mover) g.mover(dx, dy);
+    });
+    addEventListener('pointerup', e => {
+      if (e.pointerId !== id) return;
+      const corto = recorrido < 12 && performance.now() - cuando < 400;
+      soltar();
+      if (corto && g.toque && !Panico.activo) g.toque();
+    });
+    addEventListener('pointercancel', e => { if (e.pointerId === id) soltar(); });
+    Panico.on(a => { if (a) soltar(); });
+  };
+  // Al perder, espera un momento antes de aceptar otro toque para no reiniciar sin querer
+  let finEn = -1e9;
+  Panico.fin = () => { finEn = performance.now(); };
+  Panico.puedeReiniciar = () => performance.now() - finEn > 700;
+
+  // 3 toques seguidos en la barra de estado quitan el disfraz
+  let toques = 0, ultimoToque = 0;
+  function contarToque(e) {
+    if (!Panico.tactil || !e.target.closest || !e.target.closest('#panico-disfraz .estado')) { toques = 0; return; }
+    const t = performance.now();
+    toques = t - ultimoToque < 600 ? toques + 1 : 1;
+    ultimoToque = t;
+    if (toques >= 3) { toques = 0; Panico.volver(); }
+  }
+
   function listo(f) {
     if (document.body) f(); else addEventListener('DOMContentLoaded', f);
   }
   listo(() => {
+    document.body.appendChild(botones);
     document.body.appendChild(disfraz);
     document.documentElement.classList.toggle('discreto', Panico.discreto);
     ponerIcono(ICONO_JUEGO);
@@ -95,13 +206,16 @@
     disfraz.classList.add('visible');
     document.title = TITULO_FALSO;
     ponerIcono(ICONO_FALSO);
-    area.focus();
-    area.selectionStart = area.selectionEnd = area.value.length;
+    if (!Panico.tactil) { // en el teléfono no, porque abriría el teclado
+      area.focus();
+      area.selectionStart = area.selectionEnd = area.value.length;
+    }
     avisar();
   };
   Panico.volver = function () {
     if (!Panico.activo) return;
     Panico.activo = false;
+    area.blur();
     disfraz.classList.remove('visible');
     document.title = TITULO_ORIGINAL;
     ponerIcono(ICONO_JUEGO);
@@ -129,7 +243,11 @@
   }, true);
   addEventListener('keyup', e => { if (Panico.activo) e.stopImmediatePropagation(); }, true);
   ['pointerdown', 'mousedown', 'click', 'mousemove'].forEach(t =>
-    addEventListener(t, e => { if (Panico.activo) e.stopImmediatePropagation(); }, true));
+    addEventListener(t, e => {
+      if (!Panico.activo) return;
+      e.stopImmediatePropagation();
+      if (t === 'click') contarToque(e);
+    }, true));
 
   // --- Alt+Tab, clic en otra ventana o minimizar: disfraz automático ---
   addEventListener('blur', () => Panico.disfrazar());

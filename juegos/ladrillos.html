@@ -12,13 +12,13 @@
 <script>
 const cv=document.getElementById('c'), ctx=cv.getContext('2d');
 const GW=240, GH=260; let SC;
-function ajustar(){ SC=Math.max(0.5,Math.min(innerWidth/GW,innerHeight/GH)); cv.width=GW*SC; cv.height=GH*SC;
-  cv.style.marginTop=(innerHeight-cv.height)/2+'px'; }
+function ajustar(){ SC=Math.max(0.5,Math.min(Panico.ancho()/GW,Panico.alto()/GH)); cv.width=GW*SC; cv.height=GH*SC;
+  cv.style.marginTop=(Panico.alto()-cv.height)/2+'px'; }
 addEventListener('resize',ajustar); ajustar();
 
 let ac=null;
 function bip(f,d=0.05,tipo='square',vol=0.04){ if(Panico.activo)return;
-  try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=tipo;o.frequency.value=f;g.gain.value=vol;
+  try{ac=ac||new AudioContext();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.type=tipo;o.frequency.value=f;g.gain.value=vol;
   o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
 
 const COLORES=['#ff33cc','#9933ff','#33e6ff','#33ff33','#ffff33','#ff3322'];
@@ -39,7 +39,12 @@ addEventListener('keydown',e=>{ teclas[e.code]=true;
 });
 addEventListener('keyup',e=>teclas[e.code]=false);
 addEventListener('mousemove',e=>{ if(estado==='jugar'&&!pausa){ const r=cv.getBoundingClientRect(); pala.x=(e.clientX-r.left)/SC; } });
-addEventListener('pointerdown',()=>{ if(estado!=='jugar') empezar(); else lanzar(); });
+addEventListener('pointerdown',e=>{ if(e.pointerType!=='mouse') return; if(estado!=='jugar') empezar(); else lanzar(); });
+// Teléfono: arrastrar en cualquier parte mueve la pala, tocar lanza la pelota
+Panico.gestos({
+  mover(dx){ if(estado==='jugar'&&!pausa) pala.x=Math.max(pala.w/2,Math.min(GW-pala.w/2,pala.x+dx*1.3/SC)); },
+  toque(){ if(estado!=='jugar'){ if(Panico.puedeReiniciar()) empezar(); } else if(pausa) pausa=false; else lanzar(); },
+});
 Panico.on(a=>{ if(a){ if(estado==='jugar') pausa=true; for(const k in teclas) teclas[k]=false; } });
 
 function actualizar(dt){
@@ -57,7 +62,7 @@ function actualizar(dt){
     bola.vx=v*Math.sin(ang); bola.vy=-v*Math.cos(ang); bip(440);
   }
   if(bola.y>GH){ vidas--; bip(90,0.5,'triangle',0.07);
-    if(vidas<=0){ estado='fin'; if(puntos>record){record=puntos;localStorage.setItem('ladrillos_record',record);} } else sacar(); }
+    if(vidas<=0){ estado='fin'; Panico.fin(); if(puntos>record){record=puntos;localStorage.setItem('ladrillos_record',record);} } else sacar(); }
   for(const l of ladrillos){ if(!l.vivo) continue;
     if(bola.x>l.x-2&&bola.x<l.x+l.w+2&&bola.y>l.y-2&&bola.y<l.y+l.h+2){
       l.vivo=false; puntos+=10*nivel; bip(700+Math.random()*200);
@@ -71,14 +76,14 @@ function texto(t,x,y,tam,color='#fff'){ctx.fillStyle=color;ctx.font=`bold ${tam*
 function r(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x*SC,y*SC,w*SC,h*SC);}
 function dibujar(){
   r(0,0,GW,GH,'#000');
-  if(estado==='titulo'){ texto('LADRILLOS',GW/2,90,22,'#33e6ff'); texto('ESPACIO / clic para jugar',GW/2,130,9);
-    texto('ratón o ← → · ESC pánico · P pausa · ⌫ menú',GW/2,145,7,'#aaa'); texto('RÉCORD '+record,GW/2,170,9,'#ff33cc'); return; }
+  if(estado==='titulo'){ texto('LADRILLOS',GW/2,90,22,'#33e6ff'); texto(Panico.tactil?'Toca para jugar':'ESPACIO / clic para jugar',GW/2,130,9);
+    texto(Panico.tactil?'arrastra el dedo para mover la pala':'ratón o ← → · ESC pánico · P pausa · ⌫ menú',GW/2,145,7,'#aaa'); texto('RÉCORD '+record,GW/2,170,9,'#ff33cc'); return; }
   texto(`PUNTOS ${puntos}  RÉCORD ${record}  NIVEL ${nivel}  ${'♥'.repeat(vidas)}`,GW/2,10,8);
   for(const l of ladrillos) if(l.vivo) r(l.x,l.y,l.w,l.h,l.color);
   r(pala.x-pala.w/2,GH-20,pala.w,4,'#fff'); r(bola.x-2,bola.y-2,4,4,'#fff');
-  if(pegada&&estado==='jugar') texto('ESPACIO para lanzar',GW/2,GH-50,8,'#888');
-  if(pausa) texto('PAUSA · P para seguir',GW/2,GH/2+20,10,'#ffff33');
-  if(estado==='fin') texto('FIN · ESPACIO para reintentar',GW/2,GH/2+20,10,'#ff3322');
+  if(pegada&&estado==='jugar') texto(Panico.tactil?'Toca para lanzar':'ESPACIO para lanzar',GW/2,GH-50,8,'#888');
+  if(pausa) texto(Panico.tactil?'PAUSA · toca para seguir':'PAUSA · P para seguir',GW/2,GH/2+20,10,'#ffff33');
+  if(estado==='fin') texto(Panico.tactil?'FIN · toca para reintentar':'FIN · ESPACIO para reintentar',GW/2,GH/2+20,10,'#ff3322');
 }
 let antes=performance.now();
 (function bucle(t=antes){ const dt=Math.min(0.03,(t-antes)/1000); antes=t; actualizar(dt); dibujar(); requestAnimationFrame(bucle); })();

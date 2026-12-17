@@ -19,18 +19,24 @@
   <div class="sub">Juegos para matar el tiempo. Sin internet. Con botón del pánico.</div>
   <ul id="lista">
     <li data-ir="juegos/invasores.html">▸ Invasores <span>— dispara a los aliens</span></li>
-    <li data-ir="juegos/invasores.html?barra">▸ Invasores (franja) <span>— versión fina para la barra de tareas</span></li>
+    <li class="solo-teclado" data-ir="juegos/invasores.html?barra">▸ Invasores (franja) <span>— versión fina para la barra de tareas</span></li>
     <li data-ir="juegos/serpiente.html">▸ Serpiente <span>— come y no te muerdas</span></li>
     <li data-ir="juegos/ladrillos.html">▸ Ladrillos <span>— rompe la pared</span></li>
-    <li data-ir="juegos/luchitas.html">▸ Luchitas <span>— 1 contra 1, contra la compu o un amigo</span></li>
+    <li data-ir="juegos/luchitas.html">▸ Luchitas <span>— 1 contra 1, contra la compu<span class="solo-teclado"> o un amigo</span></span></li>
   </ul>
-  <table>
+  <table class="solo-teclado">
     <tr><td>↑ ↓ + ENTER</td><td>elegir juego</td></tr>
     <tr><td>ESC</td><td>¡PÁNICO! cierra la ventana</td></tr>
     <tr><td>TAB / Alt+Tab</td><td>se disfraza de Bloc de notas</td></tr>
     <tr><td>F2</td><td>quitar el disfraz</td></tr>
     <tr><td>F8</td><td>modo discreto (casi invisible)</td></tr>
     <tr><td>⌫ Retroceso</td><td>volver a este menú</td></tr>
+  </table>
+  <table class="solo-tactil">
+    <tr><td>Tocar</td><td>elegir juego</td></tr>
+    <tr><td>Botón de la hoja</td><td>¡PÁNICO! se disfraza de Bloc de notas</td></tr>
+    <tr><td>Cambiar de app</td><td>se disfraza solo</td></tr>
+    <tr><td>3 toques abajo</td><td>en la barra gris del Bloc de notas: quitar el disfraz</td></tr>
   </table>
 </div>
 <script src="comun/panico.js"></script>

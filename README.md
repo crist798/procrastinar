@@ -33,7 +33,20 @@ Minijuegos retro para matar el tiempo en el trabajo, en clase o donde sea que *d
 
 Mientras está disfrazado puedes escribir en las "notas" como si estuvieras trabajando de verdad.
 
-## Cómo jugar
+## 📱 En el teléfono
+
+Abre el [enlace para jugar en línea](https://crist798.github.io/procrastinar/). Los controles táctiles aparecen solos.
+
+| Juego | Controles |
+|---|---|
+| **Serpiente** | Desliza el dedo para girar |
+| **Ladrillos** | Arrastra para mover la pala, toca para lanzar |
+| **Invasores** | Arrastra para mover la nave, toca o deja el dedo puesto para disparar |
+| **Luchitas** | Botones en pantalla, contra la compu. Mejor con el teléfono acostado |
+
+Los botones de la esquina son **menú**, **pausa** y **pánico** (el de la hoja). Para quitar el disfraz, toca **3 veces seguidas la barra gris de abajo** del Bloc de notas. Invasores (franja) y el modo de dos jugadores son solo para computadora.
+
+## Cómo jugar en la computadora
 
 1. Descarga el proyecto (**Code → Download ZIP**) y **descomprímelo** en una carpeta. Si abres los archivos desde dentro del zip no funciona.
 2. En Windows, doble clic en uno de estos:

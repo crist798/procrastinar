@@ -4,17 +4,37 @@
 <meta charset="utf-8">
 <title>Luchitas</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;margin:auto}</style>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;margin:auto}
+  /* Botones de pelea para el teléfono */
+  #mandos{display:none;--b:64px}
+  html.tactil #mandos.ver{display:block}
+  #mandos div{position:fixed;display:grid;gap:10px;grid-auto-rows:var(--b);touch-action:none}
+  #mandos .izq{left:14px;bottom:22px;grid-template-columns:repeat(2,var(--b))}
+  #mandos .der{right:14px;bottom:22px;grid-template-columns:repeat(2,var(--b))}
+  #mandos b{display:flex;align-items:center;justify-content:center;border-radius:14px;border:2px solid #666;
+    background:rgba(40,40,40,.6);color:#fff;font:bold 12px monospace;user-select:none;-webkit-user-select:none}
+  #mandos b.flecha{font-size:24px} #mandos b.ancho{grid-column:span 2}
+  #mandos b.on{background:#ffd23f;color:#000;border-color:#ffd23f}
+  @media (orientation:landscape){ #mandos{--b:min(56px,17vh)} #mandos div{gap:6px;bottom:10px}
+    #mandos .izq{left:8px} #mandos .der{right:58px} #mandos b{font-size:10px} }
+</style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="mandos">
+  <div class="izq"><b data-t="KeyW">SALTAR</b><b data-t="KeyS">CUBRIR</b><b class="flecha" data-t="KeyA">◀</b><b class="flecha" data-t="KeyD">▶</b></div>
+  <div class="der"><b class="ancho" data-t="KeyH">ENERGÍA</b><b data-t="KeyF">PUÑO</b><b data-t="KeyG">PATADA</b></div>
+</div>
 <script src="../comun/panico.js"></script>
 <script>
 // ===================== Pantalla =====================
 const cv=document.getElementById('c'), ctx=cv.getContext('2d');
 const GW=320, GH=180, SUELO=160; let SC;
-function ajustar(){ SC=Math.max(1,Math.min(innerWidth/GW,innerHeight/GH)); cv.width=GW*SC; cv.height=GH*SC;
-  cv.style.marginTop=(innerHeight-cv.height)/2+'px'; }
+function ajustar(){
+  const tactil=Panico.tactil, acostado=innerWidth>innerHeight;
+  const W=Panico.ancho()-(tactil&&acostado?(innerWidth>=700?180:150):0), H=Panico.alto(); // deja sitio a los botones de los lados
+  SC=Math.max(tactil?0.5:1,Math.min(W/GW,H/GH)); cv.width=GW*SC; cv.height=GH*SC;
+  cv.style.marginTop=(H-cv.height)/(tactil&&!acostado?4:2)+'px'; }
 addEventListener('resize',ajustar); ajustar();
 function r(x,y,w,h,c){ ctx.fillStyle=c; ctx.fillRect(Math.round(x*SC),Math.round(y*SC),Math.ceil(w*SC),Math.ceil(h*SC)); }
 function texto(t,x,y,tam,color='#fff',alin='center'){ ctx.font=`bold ${tam*SC}px monospace`; ctx.textAlign=alin; ctx.textBaseline='middle';
@@ -23,7 +43,7 @@ function texto(t,x,y,tam,color='#fff',alin='center'){ ctx.font=`bold ${tam*SC}px
 // ===================== Sonido =====================
 let ac=null;
 function bip(f,d=0.08,tipo='square',vol=0.05){ if(Panico.activo)return;
-  try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=tipo;o.frequency.value=f;g.gain.value=vol;
+  try{ac=ac||new AudioContext();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.type=tipo;o.frequency.value=f;g.gain.value=vol;
   o.frequency.exponentialRampToValueAtTime(Math.max(40,f/3),ac.currentTime+d);g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+d);
   o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
 
@@ -81,6 +101,20 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>teclas[e.code]=false);
 Panico.on(a=>{ if(a){ if(estado==='jugar') pausa=true; for(const k in teclas) teclas[k]=false; } });
+
+// Teléfono: los botones en pantalla "pulsan" las teclas del jugador 1. Admite varios dedos
+// y se puede pasar de un botón a otro sin levantar el dedo.
+const mandos=document.getElementById('mandos'), dedos={};
+function refrescarMandos(){ const usadas=Object.values(dedos);
+  mandos.querySelectorAll('b').forEach(b=>{ const on=usadas.includes(b.dataset.t);
+    if(on!==b.classList.contains('on')){ b.classList.toggle('on',on); teclas[b.dataset.t]=on; } }); }
+function ponerDedo(e){ const b=document.elementFromPoint(e.clientX,e.clientY), t=b&&b.closest&&b.closest('#mandos b');
+  dedos[e.pointerId]=t?t.dataset.t:null; refrescarMandos(); }
+mandos.addEventListener('pointerdown',e=>{ e.stopPropagation(); if(Panico.activo) return; if(pausa) pausa=false; ponerDedo(e); });
+addEventListener('pointermove',e=>{ if(e.pointerId in dedos) ponerDedo(e); });
+['pointerup','pointercancel'].forEach(n=>addEventListener(n,e=>{ delete dedos[e.pointerId]; refrescarMandos(); }));
+Panico.on(a=>{ if(a){ for(const k in dedos) delete dedos[k]; refrescarMandos(); } });
+Panico.gestos({ toque(){ if(estado==='jugar') pausa=false; else if(Panico.puedeReiniciar()) empezar(1); } });
 
 // ===================== La compu =====================
 const IA={t:0, accion:null, durac:0};
@@ -181,7 +215,7 @@ function actualizar(dt){
   L.forEach(f=>f.vidaVis+= (f.vida-f.vidaVis)*Math.min(1,dt*4));
   if(!finRondaT && !esperando){ reloj-=dt; if(reloj<=0){ reloj=0; terminarRonda(); } }
   if(finRondaT){ finRondaT-=dt; if(finRondaT<=0){
-    if(a.victorias>=2||b.victorias>=2){ estado='fin'; }
+    if(a.victorias>=2||b.victorias>=2){ estado='fin'; Panico.fin(); }
     else { ronda++; empezarRonda(); finRondaT=0; } } }
 }
 
@@ -237,6 +271,11 @@ function dibujar(){
   if(estado==='titulo'){
     r(0,0,GW,GH,'rgba(0,0,0,.45)');
     texto('LUCHITAS',GW/2,40,26,'#ffd23f');
+    if(Panico.tactil){
+      texto('Toca para pelear contra la compu',GW/2,84,12);
+      if(innerHeight>innerWidth) texto('Mejor con el teléfono acostado',GW/2,112,10,'#ffb37a');
+      ctx.restore(); return;
+    }
     texto('1 · contra la compu        2 · dos jugadores',GW/2,78,8);
     texto('J1: A D mover · W saltar · S cubrirse · F puño · G patada · H energía',GW/2,104,5.5,'#ffb37a');
     texto('J2: ← → mover · ↑ saltar · ↓ cubrirse · K puño · L patada · Ñ energía',GW/2,116,5.5,'#7df9ff');
@@ -250,14 +289,15 @@ function dibujar(){
   barra(10,L[0],false); barra(GW-130,L[1],true);
   r(GW/2-13,5,26,14,'#000'); texto(Math.ceil(reloj).toString(),GW/2,12.5,9,reloj<10?'#ff4433':'#fff');
   if(avisoT>0) texto(aviso,GW/2,70,aviso.length>8?16:22,'#ffd23f');
-  if(pausa) texto('PAUSA · P para seguir',GW/2,90,12,'#fff');
+  if(pausa) texto(Panico.tactil?'PAUSA · toca para seguir':'PAUSA · P para seguir',GW/2,90,12,'#fff');
   if(estado==='fin'){ const g=L[0].victorias>L[1].victorias?L[0]:L[1];
-    texto('¡GANA '+g.p.nombre+'!',GW/2,70,18,'#ffd23f'); texto('ESPACIO revancha · 1/2 cambiar modo',GW/2,95,7); }
+    texto('¡GANA '+g.p.nombre+'!',GW/2,70,18,'#ffd23f'); texto(Panico.tactil?'Toca para la revancha':'ESPACIO revancha · 1/2 cambiar modo',GW/2,95,Panico.tactil?11:7); }
 }
 
 // ===================== Bucle =====================
 let prev=performance.now();
 function bucle(t){ const dt=Math.min(0.033,(t-prev)/1000); prev=t; actualizar(dt); dibujar();
+  mandos.classList.toggle('ver',estado==='jugar');
   for(const k in teclas) antes[k]=teclas[k]; requestAnimationFrame(bucle); }
 requestAnimationFrame(bucle);
 </script>
