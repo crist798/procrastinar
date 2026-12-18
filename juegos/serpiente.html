@@ -22,15 +22,37 @@ function bip(f,d=0.06,tipo='square',vol=0.04){ if(Panico.activo)return;
   try{ac=ac||new AudioContext();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.type=tipo;o.frequency.value=f;g.gain.value=vol;
   o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
 
-let estado='titulo', pausa=false, cuerpo, dir, cola, comida, puntos, reloj, record=+localStorage.getItem('serpiente_record')||0;
-function empezar(){ cuerpo=[{x:8,y:10},{x:7,y:10},{x:6,y:10}]; dir={x:1,y:0}; cola=[]; puntos=0; reloj=0; pausa=false;
-  ponerComida(); estado='jugar'; }
-function ponerComida(){ do{ comida={x:Math.random()*N|0,y:Math.random()*N|0}; }while(cuerpo.some(c=>c.x===comida.x&&c.y===comida.y)); }
+// Dos modos: CLÁSICO (las orillas matan) y LABERINTO (las orillas te pasan al otro lado, pero hay paredes;
+// cada 8 bocados cambia el laberinto y sube el nivel). Cada modo guarda su propio récord.
+let estado='titulo', pausa=false, cuerpo, dir, cola, comida, puntos, reloj, laberinto=false, nivel=1, muros=new Set(),
+    records={clasico:+localStorage.getItem('serpiente_record')||0, laberinto:+localStorage.getItem('serpiente_record_laberinto')||0};
+const POR_NIVEL=8;
+function hacerMuros(n){ const m=new Set(), p=(x,y)=>m.add(x+','+y);
+  if(!laberinto) return m;
+  switch((n-1)%5){
+    case 0: break;                                                                       // abierto
+    case 1: for(let i=0;i<N;i++){ p(i,0); p(i,N-1); p(0,i); p(N-1,i); } break;           // caja
+    case 2: for(let x=3;x<=16;x++){ p(x,4); p(x,15); } break;                            // dos barras
+    case 3: for(let i=0;i<5;i++){ p(2+i,2); p(2,2+i); p(17-i,2); p(17,2+i);              // esquinas
+              p(2+i,17); p(2,17-i); p(17-i,17); p(17,17-i); } break;
+    case 4: for(let y=2;y<=17;y++) if(y<8||y>12){ p(4,y); p(15,y); }                    // columnas con puerta
+            for(let x=7;x<=12;x++){ p(x,3); p(x,16); } break;
+  }
+  return m;
+}
+const esMuro=(x,y)=>muros.has(x+','+y);
+function colocarSerpiente(){ cuerpo=[{x:8,y:10},{x:7,y:10},{x:6,y:10}]; dir={x:1,y:0}; cola=[]; reloj=0; muros=hacerMuros(nivel); ponerComida(); }
+function empezar(lab=laberinto){ laberinto=lab; puntos=0; nivel=1; pausa=false; colocarSerpiente(); estado='jugar'; }
+function ponerComida(){ do{ comida={x:Math.random()*N|0,y:Math.random()*N|0}; }
+  while(cuerpo.some(c=>c.x===comida.x&&c.y===comida.y)||esMuro(comida.x,comida.y)); }
+const record=()=>records[laberinto?'laberinto':'clasico'];
 
 const DIRS={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]};
 addEventListener('keydown',e=>{
   if(DIRS[e.code]||e.code==='Space') e.preventDefault();
-  if((e.code==='Space'||e.code==='Enter')&&estado!=='jugar') return empezar();
+  if((e.code==='Space'||e.code==='Enter')&&estado!=='jugar') return empezar(estado==='titulo'?false:laberinto);
+  if(e.code==='KeyL'&&estado!=='jugar') return empezar(true);
+  if(e.code==='KeyC'&&estado!=='jugar') return empezar(false);
   if(e.code==='KeyP'&&estado==='jugar') pausa=!pausa;
   if(e.code==='Backspace') Panico.ir('../index.html');
   const d=DIRS[e.code]; if(d) girar(d);
@@ -39,7 +61,11 @@ function girar(d){ if(estado!=='jugar'||cola.length>=3) return;
   const ult=cola.length?cola[cola.length-1]:dir;
   if(d[0]!==-ult.x||d[1]!==-ult.y) cola.push({x:d[0],y:d[1]});
 }
-addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'&&estado!=='jugar') empezar(); });
+// En el título, tocar/clic en la mitad de arriba = clásico; en la de abajo = laberinto
+let toqueY=0;
+const elegirPorAltura=()=>{ const r=cv.getBoundingClientRect(); return toqueY>r.top+r.height*0.62; };
+addEventListener('pointerdown',e=>{ toqueY=e.clientY;
+  if(e.pointerType==='mouse'&&estado!=='jugar') empezar(estado==='titulo'?elegirPorAltura():laberinto); });
 // Teléfono: deslizar para girar (se puede encadenar sin levantar el dedo), tocar para empezar o seguir
 let desX=0, desY=0, ejeAnterior='';
 Panico.gestos({
@@ -47,7 +73,7 @@ Panico.gestos({
   mover(dx,dy){ desX+=dx; desY+=dy; if(Math.max(Math.abs(desX),Math.abs(desY))<22) return;
     const d=Math.abs(desX)>Math.abs(desY)?[Math.sign(desX),0]:[0,Math.sign(desY)]; desX=desY=0;
     if(d.join()!==ejeAnterior&&!pausa){ ejeAnterior=d.join(); girar(d); } },
-  toque(){ if(estado==='jugar') pausa=false; else if(Panico.puedeReiniciar()) empezar(); },
+  toque(){ if(estado==='jugar') pausa=false; else if(Panico.puedeReiniciar()) empezar(estado==='titulo'?elegirPorAltura():laberinto); },
 });
 Panico.on(a=>{ if(a&&estado==='jugar') pausa=true; });
 
@@ -57,23 +83,35 @@ function actualizar(dt){
   if(reloj<intervalo) return; reloj=0;
   if(cola.length) dir=cola.shift();
   const c={x:cuerpo[0].x+dir.x,y:cuerpo[0].y+dir.y};
-  if(c.x<0||c.y<0||c.x>=N||c.y>=N||cuerpo.some(p=>p.x===c.x&&p.y===c.y)){
+  if(laberinto){ c.x=(c.x+N)%N; c.y=(c.y+N)%N; }   // en el laberinto las orillas te pasan al otro lado
+  if(c.x<0||c.y<0||c.x>=N||c.y>=N||esMuro(c.x,c.y)||cuerpo.some(p=>p.x===c.x&&p.y===c.y)){
     estado='fin'; Panico.fin(); bip(120,0.6,'triangle',0.07);
-    if(puntos>record){record=puntos;localStorage.setItem('serpiente_record',record);} return;
+    const k=laberinto?'laberinto':'clasico';
+    if(puntos>records[k]){ records[k]=puntos; localStorage.setItem(laberinto?'serpiente_record_laberinto':'serpiente_record',puntos); } return;
   }
   cuerpo.unshift(c);
-  if(c.x===comida.x&&c.y===comida.y){ puntos++; bip(660); ponerComida(); } else cuerpo.pop();
+  if(c.x===comida.x&&c.y===comida.y){ puntos++; bip(660);
+    if(laberinto&&puntos%POR_NIVEL===0){ nivel++; bip(523,0.3,'triangle'); colocarSerpiente(); }
+    else ponerComida(); } else cuerpo.pop();
 }
 function texto(t,x,y,tam,color='#fff'){ctx.fillStyle=color;ctx.font=`bold ${tam}px monospace`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y);}
 function dibujar(){
   const W=cv.width; ctx.fillStyle='#000'; ctx.fillRect(0,0,W,cv.height);
   ctx.fillStyle='#111'; ctx.fillRect(0,30,W,T*N);
-  texto(`PUNTOS ${puntos||0}   RÉCORD ${record}`,W/2,15,Math.max(10,T*0.7),'#33e6ff');
+  texto(estado==='titulo'?`RÉCORD ${records.clasico} · LABERINTO ${records.laberinto}`
+    :`PUNTOS ${puntos||0}   RÉCORD ${record()}`+(laberinto?`   NIVEL ${nivel}`:''),W/2,15,Math.max(10,T*0.7),'#33e6ff');
   if(estado==='titulo'){
-    texto('SERPIENTE',W/2,30+T*N*0.35,T*2,'#33ff33');
-    texto(Panico.tactil?'Toca para jugar · desliza para girar':'ESPACIO para jugar · flechas mover',W/2,30+T*N*0.55,Math.max(9,T*0.7));
-    if(!Panico.tactil) texto('ESC pánico · P pausa · ⌫ menú',W/2,30+T*N*0.63,Math.max(9,T*0.6),'#aaa'); return;
+    texto('SERPIENTE',W/2,30+T*N*0.2,T*2,'#33ff33');
+    const f=Math.max(9,T*0.7), y1=30+T*N*0.42, y2=30+T*N*0.75;
+    ctx.strokeStyle='#33ff33'; ctx.lineWidth=2; ctx.strokeRect(W*0.1,y1-T*2,W*0.8,T*4);
+    ctx.strokeStyle='#ffff33'; ctx.strokeRect(W*0.1,y2-T*2,W*0.8,T*4);
+    texto(Panico.tactil?'Toca aquí: CLÁSICO':'C / ESPACIO: CLÁSICO',W/2,y1-T*0.6,f,'#33ff33');
+    texto('las orillas te matan',W/2,y1+T*0.8,f*0.85,'#aaa');
+    texto(Panico.tactil?'Toca aquí: LABERINTO':'L: LABERINTO',W/2,y2-T*0.6,f,'#ffff33');
+    texto('paredes · las orillas te pasan al otro lado',W/2,y2+T*0.8,f*0.8,'#aaa');
+    texto(Panico.tactil?'desliza para girar':'flechas mover · ESC pánico · P pausa · ⌫ menú',W/2,30+T*N*0.97,Math.max(8,T*0.55),'#888'); return;
   }
+  ctx.fillStyle='#8a8a8a'; muros.forEach(k=>{ const [x,y]=k.split(',').map(Number); ctx.fillRect(x*T,30+y*T,T,T); });
   ctx.fillStyle='#ff33cc'; ctx.fillRect(comida.x*T+T*0.2,30+comida.y*T+T*0.2,T*0.6,T*0.6);
   cuerpo.forEach((p,i)=>{ ctx.fillStyle=i?'#33ff33':'#ffff33'; ctx.fillRect(p.x*T+1,30+p.y*T+1,T-2,T-2); });
   if(pausa) texto(Panico.tactil?'PAUSA · toca para seguir':'PAUSA · P para seguir',W/2,30+T*N/2,Math.max(10,T),'#ffff33');

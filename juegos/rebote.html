@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Rebote</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;margin:auto}
+  /* Botones para el teléfono */
+  #mandos{display:none;--b:68px}
+  html.tactil #mandos.ver{display:block}
+  #mandos div{position:fixed;display:flex;gap:12px;bottom:22px;touch-action:none}
+  #mandos .izq{left:14px} #mandos .der{right:14px}
+  #mandos b{display:flex;align-items:center;justify-content:center;width:var(--b);height:var(--b);border-radius:14px;
+    border:2px solid #8daa5d;background:rgba(35,48,26,.85);color:#9fbf6b;font:bold 24px monospace;user-select:none;-webkit-user-select:none}
+  #mandos b.ancho{width:calc(var(--b)*1.5);font-size:13px}
+  #mandos b.on{background:#9fbf6b;color:#23301a}
+  @media (orientation:landscape){ #mandos{--b:min(60px,20vh)} #mandos div{bottom:12px;gap:8px} #mandos .izq{left:8px} #mandos .der{right:58px} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="mandos">
+  <div class="izq"><b data-t="ArrowLeft">◀</b><b data-t="ArrowRight">▶</b></div>
+  <div class="der"><b class="ancho" data-t="Space">SALTAR</b></div>
+</div>
+<script src="../comun/panico.js"></script>
+<script>
+// ===================== Pantalla verde =====================
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const T=8, FILAS=12, VISTA=21, ARRIBA=10;           // casillas de 8, 12 filas, se ven 21 columnas
+const GW=VISTA*T, GH=ARRIBA+FILAS*T;
+const FONDO='#9fbf6b', TINTA='#23301a', TENUE='#8daa5d';
+let SC;
+function ajustar(){
+  const tactil=Panico.tactil, acostado=innerWidth>innerHeight;
+  const b=Math.min(60,innerHeight*0.2);   // tamaño de los botones acostado
+  const W=Panico.ancho()-(tactil&&acostado?2*(2*b+28):0), H=Panico.alto()-(tactil&&!acostado?110:0);
+  SC=Math.max(0.5,Math.min(W/GW,H/GH)); cv.width=GW*SC; cv.height=GH*SC;
+  cv.style.marginTop=Math.max(0,(H-cv.height)/2)+'px'; }
+addEventListener('resize',ajustar); ajustar();
+function r(x,y,w,h,c=TINTA){ ctx.fillStyle=c; ctx.fillRect(Math.round(x*SC),Math.round(y*SC),Math.ceil(w*SC),Math.ceil(h*SC)); }
+function texto(t,x,y,tam,alin='center',c=TINTA){ ctx.fillStyle=c; ctx.font=`bold ${tam*SC}px monospace`; ctx.textAlign=alin; ctx.textBaseline='middle'; ctx.fillText(t,x*SC,y*SC); }
+function circulo(x,y,rad,lleno,c=TINTA){ ctx.beginPath(); ctx.arc(x*SC,y*SC,rad*SC,0,6.283);
+  if(lleno){ ctx.fillStyle=c; ctx.fill(); } else { ctx.strokeStyle=c; ctx.lineWidth=1.4*SC; ctx.stroke(); } }
+
+let ac=null;
+function bip(f,d=0.06,tipo='square',vol=0.04){ if(Panico.activo)return;
+  try{ac=ac||new AudioContext();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();
+  o.type=tipo;o.frequency.value=f;g.gain.value=vol;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
+
+// ===================== Niveles =====================
+// # ladrillo · ^ pinchos · o aro · E salida · S inicio. Hay que juntar todos los aros para que se abra la salida.
+function construir(ancho,cosas){
+  const m=Array.from({length:FILAS},()=>Array(ancho).fill('.'));
+  const poner=(c,x,y,w=1,h=1)=>{ for(let j=y;j<y+h;j++) for(let i=x;i<x+w;i++) m[j][i]=c; };
+  poner('#',0,FILAS-1,ancho,1);                      // suelo
+  for(const [c,x,y,w,h] of cosas){ if(c==='hueco') poner('.',x,y,w,h); else poner(c,x,y,w,h); }
+  return m;
+}
+const NIVELES=[
+  ()=>construir(50,[['S',2,10],['o',8,9],['hueco',14,11,2,1],['o',15,7],['#',20,7,5,1],['o',22,6],['#',26,9,1,2],
+                    ['hueco',30,11,3,1],['^',36,10,2,1],['o',37,7],['o',44,9],['E',48,10]]),
+  ()=>construir(60,[['S',2,10],['o',10,9],['^',18,11,9,1],['#',21,8,3,1],['o',22,7],['#',34,8,1,3],['o',34,7],
+                    ['^',40,10],['^',44,10],['o',47,9],['#',50,7,4,1],['o',52,6],['E',58,10]]),
+  ()=>construir(64,[['S',2,10],['o',6,9],['#',10,9,3,1],['^',13,10,11,1],['#',15,7,3,1],['#',20,5,3,1],['o',21,4],
+                    ['hueco',30,11,3,1],['o',31,8],['#',38,8,9,1],['o',42,10],['^',50,10,2,1],['o',55,9],['E',62,10]]),
+];
+
+// ===================== Estado =====================
+let estado='titulo', pausa=false, mapa, nv, bola, inicio, aros, total, puntos, vidas, enSuelo, coyote, saltoPedido,
+    camara, muerto, aviso, avisoT, chispas=[], record=+localStorage.getItem('rebote_record')||0;
+const teclas={};
+function empezar(){ puntos=0; vidas=3; nv=0; cargar(); pausa=false; estado='jugar'; }
+function cargar(){
+  mapa=NIVELES[nv%NIVELES.length](); total=0; aros=0; chispas=[];
+  mapa.forEach((f,y)=>f.forEach((c,x)=>{ if(c==='S'){ inicio={x:x*T+T/2,y:y*T+T/2}; f[x]='.'; } if(c==='o') total++; }));
+  revivir(); aviso='NIVEL '+(nv+1); avisoT=1.3;
+}
+function revivir(){ bola={x:inicio.x,y:inicio.y,vx:0,vy:0}; muerto=0; enSuelo=false; coyote=0; saltoPedido=0; camara=0; }
+const ancho=()=>mapa[0].length;
+function casilla(cx,cy){ if(cx<0||cx>=ancho()) return '#'; if(cy<0||cy>=FILAS) return '.'; return mapa[cy][cx]; }
+function morir(){ if(muerto) return; muerto=0.9; vidas--; bip(80,0.5,'sawtooth',0.08);
+  for(let i=0;i<12;i++){ const a=i*0.52; chispas.push({x:bola.x,y:bola.y,vx:Math.cos(a)*50,vy:Math.sin(a)*50,t:0.5}); } }
+
+// ===================== Controles =====================
+addEventListener('keydown',e=>{ teclas[e.code]=true;
+  if(['Space','ArrowUp','ArrowLeft','ArrowRight','ArrowDown'].includes(e.code)) e.preventDefault();
+  if(estado!=='jugar'){ if(e.code==='Space'||e.code==='Enter') empezar(); }
+  else { if(['Space','ArrowUp','KeyW'].includes(e.code)&&!e.repeat) saltoPedido=0.12; if(e.code==='KeyP') pausa=!pausa; }
+  if(e.code==='Backspace') Panico.ir('../index.html');
+});
+addEventListener('keyup',e=>teclas[e.code]=false);
+addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'&&estado!=='jugar') empezar(); });
+Panico.on(a=>{ if(a){ if(estado==='jugar') pausa=true; for(const k in teclas) teclas[k]=false; } });
+// Teléfono: botones ◀ ▶ y SALTAR (varios dedos a la vez); tocar fuera de los botones empieza o quita la pausa
+const mandos=document.getElementById('mandos'), dedos={};
+function refrescarMandos(){ const usadas=Object.values(dedos);
+  mandos.querySelectorAll('b').forEach(b=>{ const on=usadas.includes(b.dataset.t);
+    if(on!==b.classList.contains('on')){ b.classList.toggle('on',on); teclas[b.dataset.t]=on; if(on&&b.dataset.t==='Space') saltoPedido=0.12; } }); }
+function ponerDedo(e){ const b=document.elementFromPoint(e.clientX,e.clientY), t=b&&b.closest&&b.closest('#mandos b');
+  dedos[e.pointerId]=t?t.dataset.t:null; refrescarMandos(); }
+mandos.addEventListener('pointerdown',e=>{ e.stopPropagation(); if(Panico.activo) return; if(pausa) pausa=false; ponerDedo(e); });
+addEventListener('pointermove',e=>{ if(e.pointerId in dedos) ponerDedo(e); });
+['pointerup','pointercancel'].forEach(n=>addEventListener(n,e=>{ delete dedos[e.pointerId]; refrescarMandos(); }));
+Panico.on(a=>{ if(a){ for(const k in dedos) delete dedos[k]; refrescarMandos(); } });
+Panico.gestos({ toque(){ if(estado==='jugar') pausa=false; else if(Panico.puedeReiniciar()) empezar(); } });
+
+// ===================== Física =====================
+const RAD=3.5, GRAV=520, SALTO=215, ACEL=320, VMAX=68;
+function solidoEn(x0,y0,x1,y1,f){   // recorre las casillas que toca la caja de la pelota
+  for(let cy=Math.floor(y0/T);cy<=Math.floor(y1/T);cy++) for(let cx=Math.floor(x0/T);cx<=Math.floor(x1/T);cx++) if(f(casilla(cx,cy),cx,cy)) return {cx,cy};
+  return null; }
+const esSolido=c=>c==='#';
+function paso(dt){
+  const izq=teclas.ArrowLeft||teclas.KeyA, der=teclas.ArrowRight||teclas.KeyD;
+  if(izq) bola.vx-=ACEL*dt; if(der) bola.vx+=ACEL*dt;
+  if(!izq&&!der) bola.vx*=Math.pow(enSuelo?0.002:0.3,dt);
+  bola.vx=Math.max(-VMAX,Math.min(VMAX,bola.vx));
+  if(saltoPedido>0&&(enSuelo||coyote>0)){ bola.vy=-SALTO; saltoPedido=0; coyote=0; enSuelo=false; bip(330,0.08,'triangle',0.04); }
+  bola.vy=Math.min(300,bola.vy+GRAV*dt);
+  // horizontal
+  bola.x+=bola.vx*dt;
+  let h=solidoEn(bola.x-RAD,bola.y-RAD+0.5,bola.x+RAD,bola.y+RAD-0.5,esSolido);
+  if(h){ bola.x = bola.vx>0 ? h.cx*T-RAD-0.01 : (h.cx+1)*T+RAD+0.01; bola.vx=0; }
+  // vertical
+  bola.y+=bola.vy*dt; const antes=enSuelo; enSuelo=false;
+  h=solidoEn(bola.x-RAD+0.5,bola.y-RAD,bola.x+RAD-0.5,bola.y+RAD,esSolido);
+  if(h){ if(bola.vy>0){ bola.y=h.cy*T-RAD-0.01;
+      if(bola.vy>170){ bola.vy=-bola.vy*0.35; bip(180,0.03,'square',0.02); } else { bola.vy=0; enSuelo=true; } }
+    else { bola.y=(h.cy+1)*T+RAD+0.01; bola.vy=0; } }
+  if(enSuelo) coyote=0.08; else if(antes) coyote=0.08;
+}
+function actualizar(dt){
+  chispas.forEach(c=>{ c.x+=c.vx*dt; c.y+=c.vy*dt; c.t-=dt; }); chispas=chispas.filter(c=>c.t>0);
+  if(estado!=='jugar'||pausa||Panico.activo) return;
+  avisoT-=dt;
+  if(muerto){ muerto-=dt; if(muerto<=0){ if(vidas<=0){ estado='fin'; Panico.fin(); if(puntos>record){ record=puntos; localStorage.setItem('rebote_record',record); } } else revivir(); } return; }
+  saltoPedido=Math.max(0,saltoPedido-dt); coyote=Math.max(0,coyote-dt);
+  for(let i=0;i<4;i++) paso(dt/4);
+  // aros, pinchos, salida, caer al vacío
+  solidoEn(bola.x-RAD,bola.y-RAD,bola.x+RAD,bola.y+RAD,(c,cx,cy)=>{
+    if(c==='o'&&Math.hypot(bola.x-(cx*T+T/2),bola.y-(cy*T+T/2))<7){ mapa[cy][cx]='.'; aros++; puntos+=10; bip(990,0.08,'triangle',0.05);
+      if(aros===total){ aviso='¡SALIDA ABIERTA!'; avisoT=1.2; bip(660,0.25,'triangle'); } }
+    if(c==='^'&&bola.y+RAD>cy*T+3) morir();
+    if(c==='E'&&aros===total){ puntos+=50+vidas*10; nv++; bip(523,0.4,'triangle');
+      if(nv%NIVELES.length===0){ aviso='¡GANASTE! OTRA VUELTA'; } cargar(); return true; }
+    return false; });
+  if(bola.y>FILAS*T+12) morir();
+  const objetivo=bola.x-GW/2; camara=Math.max(0,Math.min(ancho()*T-GW,camara+(objetivo-camara)*Math.min(1,dt*6)));
+}
+
+// ===================== Dibujo =====================
+function dibujar(){
+  r(0,0,GW,GH,FONDO); r(0,ARRIBA-1,GW,1);
+  if(estado==='titulo'){
+    texto('REBOTE',GW/2,24,16); circulo(GW/2,42,5,true);
+    texto(Panico.tactil?'Toca para jugar':'ESPACIO para jugar',GW/2,56,7);
+    texto(Panico.tactil?'◀ ▶ rodar · SALTAR':'← → rodar · ESPACIO o ↑ saltar',GW/2,67,5);
+    texto('junta los aros para abrir la salida',GW/2,76,5); texto('cuidado con los pinchos y los huecos',GW/2,84,5);
+    texto('RÉCORD '+record,GW/2,98,6); return;
+  }
+  // marcador
+  texto(String(puntos).padStart(5,'0'),3,4.5,6,'left'); texto('NIVEL '+(nv%NIVELES.length+1),GW/2-14,4.5,5.5);
+  for(let i=0;i<vidas;i++) circulo(GW-5-i*7,4.5,2.4,true);
+  for(let i=0;i<total;i++) circulo(GW/2+16+i*6,4.5,2,i<aros);
+  // mapa
+  const c0=Math.floor(camara/T), off=camara;
+  for(let y=0;y<FILAS;y++) for(let x=c0;x<=c0+VISTA;x++){
+    const c=casilla(x,y), px=x*T-off, py=ARRIBA+y*T;
+    if(c==='#'){ r(px,py,T,T); r(px+1,py+1,T-2,T/2-1.5,TENUE); r(px+(y%2?1:4),py+T/2+0.5,3,T/2-1.5,TENUE); }
+    if(c==='^'){ for(let k=0;k<2;k++) for(let s=0;s<4;s++) r(px+k*4+s*0.5,py+T-1-s*1.6,4-s,1.6); }
+    if(c==='o') circulo(px+T/2,py+T/2,3,false);
+    if(c==='E'){ const abierta=aros===total; r(px,py-T,T,2*T); r(px+1.5,py-T+1.5,T-3,2*T-1.5,FONDO);
+      if(abierta&&(Date.now()/250|0)%2) r(px+3,py-T+3,T-6,2*T-4); else if(!abierta) r(px+3,py-2,T-6,2); }
+  }
+  if(!muerto) circulo(bola.x-off,ARRIBA+bola.y,RAD,true);
+  for(const c of chispas) r(c.x-off,ARRIBA+c.y,1.5,1.5);
+  if(avisoT>0) { r(GW/2-50,ARRIBA+24,100,14,FONDO); texto(aviso,GW/2,ARRIBA+31,7); }
+  if(pausa){ r(GW/2-50,ARRIBA+44,100,14,FONDO); texto(Panico.tactil?'PAUSA · toca para seguir':'PAUSA · P para seguir',GW/2,ARRIBA+51,6); }
+  if(estado==='fin'){ r(GW/2-55,ARRIBA+36,110,28,FONDO); r(GW/2-55,ARRIBA+36,110,1); r(GW/2-55,ARRIBA+63,110,1);
+    texto('FIN DEL JUEGO',GW/2,ARRIBA+45,8); texto(Panico.tactil?'toca para reintentar':'ESPACIO para reintentar',GW/2,ARRIBA+56,5.5); }
+}
+
+let antes=performance.now();
+(function bucle(t=antes){ const dt=Math.min(0.033,(t-antes)/1000); antes=t; actualizar(dt); dibujar();
+  mandos.classList.toggle('ver',estado==='jugar'); requestAnimationFrame(bucle); })();
+</script>
+</body>
+</html>

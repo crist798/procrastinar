@@ -12,11 +12,16 @@ Minijuegos retro para matar el tiempo en el trabajo, en clase o donde sea que *d
 
 ## Juegos
 
+Nave, Bloques y Rebote tienen estilo de pantalla verde de celular antiguo.
+
 | Juego | Qué hay que hacer |
 |---|---|
 | **Invasores** | Dispara a las filas de aliens antes de que lleguen abajo |
 | **Invasores (franja)** | Lo mismo, pero en una franja finita pegada a la barra de tareas |
-| **Serpiente** | Come, crece y no te muerdas la cola |
+| **Serpiente** | Come, crece y no te muerdas la cola. Modo **laberinto**: paredes, las orillas te pasan al otro lado y cada 8 bocados cambia el nivel |
+| **Nave** | Tu nave avanza de lado: dispara a los enemigos que vienen de la derecha y esquiva sus tiros |
+| **Bloques** | Acomoda las piezas que caen (de 2, 3 y 5 cuadros) y llena filas para borrarlas |
+| **Rebote** | Lleva la pelota por 3 niveles: junta todos los aros para abrir la salida, sin tocar pinchos ni caer en los huecos |
 | **Ladrillos** | Rompe la pared con la pelota |
 | **Carretera** | Esquiva los carros cambiando de carril; cada 5 que rebasas ganas un salto para volar por encima |
 | **Luchitas** | Peleas 1 contra 1 a 2 rondas ganadas, contra la compu o contra un amigo en el mismo teclado |
@@ -40,7 +45,10 @@ Abre el [enlace para jugar en línea](https://crist798.github.io/procrastinar/).
 
 | Juego | Controles |
 |---|---|
-| **Serpiente** | Desliza el dedo para girar |
+| **Serpiente** | Desliza el dedo para girar. En el título, toca arriba para clásico o abajo para laberinto |
+| **Nave** | Arrastra para mover la nave; mientras el dedo esté puesto, dispara |
+| **Bloques** | Arrastra a los lados para mover, toca para girar, desliza rápido hacia abajo para soltar |
+| **Rebote** | Botones ◀ ▶ y SALTAR |
 | **Ladrillos** | Arrastra para mover la pala, toca para lanzar |
 | **Invasores** | Arrastra para mover la nave, toca o deja el dedo puesto para disparar |
 | **Carretera** | Desliza a los lados para cambiar de carril, toca para saltar |

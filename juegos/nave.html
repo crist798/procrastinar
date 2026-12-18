@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nave</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;margin:auto}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../comun/panico.js"></script>
+<script>
+// ===================== Pantalla verde (estilo celular antiguo) =====================
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const GW=168, GH=100, ARRIBA=10;                  // arriba: franja del marcador
+const FONDO='#9fbf6b', TINTA='#23301a', TENUE='#8daa5d';
+let SC;
+function ajustar(){ SC=Math.max(0.5,Math.min(Panico.ancho()/GW,Panico.alto()/GH)); cv.width=GW*SC; cv.height=GH*SC;
+  cv.style.marginTop=Math.max(0,(Panico.alto()-cv.height)/(Panico.tactil&&innerHeight>innerWidth?4:2))+'px'; }
+addEventListener('resize',ajustar); ajustar();
+function r(x,y,w,h,c=TINTA){ ctx.fillStyle=c; ctx.fillRect(Math.round(x*SC),Math.round(y*SC),Math.ceil(w*SC),Math.ceil(h*SC)); }
+function texto(t,x,y,tam,alin='center',c=TINTA){ ctx.fillStyle=c; ctx.font=`bold ${tam*SC}px monospace`; ctx.textAlign=alin; ctx.textBaseline='middle'; ctx.fillText(t,x*SC,y*SC); }
+function sprite(s,cx,cy){ const h=s.length,w=s[0].length;
+  for(let f=0;f<h;f++) for(let c=0;c<w;c++) if(s[f][c]==='X') r(cx-w/2+c,cy-h/2+f,1,1); }
+
+// ===================== Sonido =====================
+let ac=null;
+function bip(f,d=0.06,tipo='square',vol=0.04){ if(Panico.activo)return;
+  try{ac=ac||new AudioContext();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();
+  o.type=tipo;o.frequency.value=f;g.gain.value=vol;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
+
+// ===================== Dibujos (originales) =====================
+const NAVE=["XX.......","XXXX.....",".XXXXXX..","XXXXXXXXX",".XXXXXX..","XXXX.....","XX......."];
+const ENEMIGOS=[
+  [".XXXX.","XX..XX","X.XX.X","XX..XX",".XXXX."],               // 0: va derecho
+  ["..XXX","XXXX.","..XXX","XXXX.","..XXX"],                   // 1: ondula
+  ["..XXXXX",".XX.X..","XXXXXXX",".XX.X..","..XXXXX"],         // 2: dispara (aguanta 2 tiros)
+];
+const PUNTOS_ENEMIGO=[5,10,20];
+
+// ===================== Estado =====================
+let estado='titulo', pausa=false, jugador, balas, enemigos, disparos, chispas, estrellas, puntos, vidas, nivel, bajas,
+    espera, recarga, invulnerable, record=+localStorage.getItem('nave_record')||0;
+const teclas={};
+function empezar(){ jugador={x:18,y:55}; balas=[]; enemigos=[]; disparos=[]; chispas=[]; puntos=0; vidas=3; nivel=1; bajas=0;
+  espera=1; recarga=0; invulnerable=0; pausa=false; estado='jugar'; }
+estrellas=Array.from({length:22},()=>({x:Math.random()*GW,y:ARRIBA+2+Math.random()*(GH-ARRIBA-4),v:10+Math.random()*30}));
+function disparar(){ if(recarga>0) return; recarga=0.2; balas.push({x:jugador.x+5,y:jugador.y}); bip(880,0.04,'square',0.03); }
+
+// ===================== Controles =====================
+addEventListener('keydown',e=>{ teclas[e.code]=true;
+  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if((e.code==='Space'||e.code==='Enter')&&estado!=='jugar') empezar();
+  if(e.code==='KeyP'&&estado==='jugar') pausa=!pausa;
+  if(e.code==='Backspace') Panico.ir('../index.html');
+});
+addEventListener('keyup',e=>teclas[e.code]=false);
+addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'&&estado!=='jugar') empezar(); });
+Panico.on(a=>{ if(a){ if(estado==='jugar') pausa=true; for(const k in teclas) teclas[k]=false; } });
+// Teléfono: arrastrar mueve la nave hacia donde muevas el dedo; mientras el dedo esté puesto, dispara sola
+let dedo=false;
+Panico.gestos({
+  inicio(){ dedo=estado==='jugar'&&!pausa; },
+  mover(dx,dy){ if(estado==='jugar'&&!pausa){ jugador.x+=dx*1.2/SC; jugador.y+=dy*1.2/SC; } },
+  toque(){ if(estado==='jugar') pausa=false; else if(Panico.puedeReiniciar()) empezar(); },
+  fin(){ dedo=false; },
+});
+
+// ===================== Lógica =====================
+function nuevoEnemigo(){
+  const azar=Math.random(), tipo = azar<0.5?0 : azar<0.8?1 : 2;
+  const y=ARRIBA+8+Math.random()*(GH-ARRIBA-16);
+  enemigos.push({tipo,x:GW+6,y,y0:y,t:0,vida:tipo===2?2:1,v:28+nivel*5+Math.random()*12,recarga:0.8+Math.random()});
+}
+function explotar(x,y,n=8){ for(let i=0;i<n;i++){ const a=Math.random()*6.28,v=20+Math.random()*40; chispas.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:0.35}); } }
+function golpearJugador(){
+  if(invulnerable>0) return; vidas--; invulnerable=1.6; explotar(jugador.x,jugador.y,14); bip(70,0.5,'sawtooth',0.08);
+  if(vidas<=0){ estado='fin'; Panico.fin(); if(puntos>record){ record=puntos; localStorage.setItem('nave_record',record); } }
+}
+function actualizar(dt){
+  for(const s of estrellas){ s.x-=s.v*dt*(estado==='jugar'&&!pausa&&!Panico.activo?1:0.3); if(s.x<0){ s.x=GW; s.y=ARRIBA+2+Math.random()*(GH-ARRIBA-4); } }
+  if(estado!=='jugar'||pausa||Panico.activo) return;
+  const v=70;
+  if(teclas.ArrowUp||teclas.KeyW) jugador.y-=v*dt;
+  if(teclas.ArrowDown||teclas.KeyS) jugador.y+=v*dt;
+  if(teclas.ArrowLeft||teclas.KeyA) jugador.x-=v*dt;
+  if(teclas.ArrowRight||teclas.KeyD) jugador.x+=v*dt;
+  jugador.x=Math.max(6,Math.min(GW*0.55,jugador.x)); jugador.y=Math.max(ARRIBA+5,Math.min(GH-5,jugador.y));
+  recarga=Math.max(0,recarga-dt); invulnerable=Math.max(0,invulnerable-dt);
+  if(teclas.Space||dedo) disparar();
+
+  espera-=dt;
+  if(espera<=0){ nuevoEnemigo(); espera=Math.max(0.35,1.3-nivel*0.12)*(0.6+Math.random()*0.8); }
+
+  for(const b of balas) b.x+=170*dt;
+  for(const d of disparos) d.x-=(60+nivel*6)*dt;
+  for(const e of enemigos){
+    e.t+=dt; e.x-=e.v*dt;
+    if(e.tipo===1) e.y=e.y0+Math.sin(e.t*3)*12;
+    if(e.tipo===2){ e.recarga-=dt; if(e.recarga<=0&&e.x<GW-4){ e.recarga=1.6; disparos.push({x:e.x-4,y:e.y}); bip(220,0.05,'square',0.02); } }
+    e.y=Math.max(ARRIBA+4,Math.min(GH-4,e.y));
+    for(const b of balas) if(!b.fuera&&Math.abs(b.x-e.x)<5&&Math.abs(b.y-e.y)<4){
+      b.fuera=true; e.vida--; bip(400,0.03);
+      if(e.vida<=0){ e.fuera=true; puntos+=PUNTOS_ENEMIGO[e.tipo]*nivel; bajas++; explotar(e.x,e.y); bip(160,0.15,'sawtooth',0.05);
+        const n=1+Math.floor(bajas/20); if(n>nivel){ nivel=n; bip(523,0.3,'triangle'); } } }
+    if(!e.fuera&&Math.abs(e.x-jugador.x)<7&&Math.abs(e.y-jugador.y)<5){ e.fuera=true; explotar(e.x,e.y); golpearJugador(); }
+    if(e.x<-8) e.fuera=true;
+  }
+  for(const d of disparos) if(!d.fuera&&Math.abs(d.x-jugador.x)<4&&Math.abs(d.y-jugador.y)<3){ d.fuera=true; golpearJugador(); }
+  balas=balas.filter(b=>!b.fuera&&b.x<GW+4); disparos=disparos.filter(d=>!d.fuera&&d.x>-4); enemigos=enemigos.filter(e=>!e.fuera);
+  chispas.forEach(c=>{ c.x+=c.vx*dt; c.y+=c.vy*dt; c.t-=dt; }); chispas=chispas.filter(c=>c.t>0);
+}
+
+// ===================== Dibujo =====================
+function dibujar(){
+  r(0,0,GW,GH,FONDO);
+  for(const s of estrellas) r(s.x,s.y,s.v>28?2:1,1,TENUE);
+  r(0,ARRIBA-1,GW,1);
+  if(estado==='titulo'){
+    texto('NAVE',GW/2,30,18);
+    sprite(NAVE,GW/2-30,30); sprite(ENEMIGOS[0],GW/2+28,26); sprite(ENEMIGOS[2],GW/2+40,34);
+    texto(Panico.tactil?'Toca para jugar':'ESPACIO para jugar',GW/2,54,7);
+    texto(Panico.tactil?'arrastra: mover · dedo puesto: disparar':'flechas: mover · ESPACIO: disparar',GW/2,66,5);
+    if(!Panico.tactil) texto('P pausa · ESC pánico · ⌫ menú',GW/2,75,5);
+    texto('RÉCORD '+record,GW/2,88,6); return;
+  }
+  texto(String(puntos).padStart(5,'0'),3,4.5,6,'left');
+  texto('NIVEL '+nivel,GW/2,4.5,5.5);
+  for(let i=0;i<vidas;i++) sprite(["XX..","XXXX","XX.."],GW-6-i*6,4.5);
+  for(const e of enemigos) sprite(ENEMIGOS[e.tipo],e.x,e.y);
+  for(const b of balas) r(b.x-2,b.y-0.5,4,1);
+  for(const d of disparos) r(d.x-1,d.y-1,2,2);
+  for(const c of chispas) r(c.x,c.y,1,1);
+  if(!(invulnerable>0&&(Date.now()/90|0)%2)&&estado==='jugar') sprite(NAVE,jugador.x,jugador.y);
+  if(pausa){ r(GW/2-46,46,92,14,FONDO); r(GW/2-46,46,92,1); r(GW/2-46,59,92,1); texto(Panico.tactil?'PAUSA · toca para seguir':'PAUSA · P para seguir',GW/2,53,6); }
+  if(estado==='fin'){ r(GW/2-52,38,104,26,FONDO); r(GW/2-52,38,104,1); r(GW/2-52,63,104,1);
+    texto('FIN DEL JUEGO',GW/2,46,8); texto(Panico.tactil?'toca para reintentar':'ESPACIO para reintentar',GW/2,57,5.5); }
+}
+
+let antes=performance.now();
+(function bucle(t=antes){ const dt=Math.min(0.05,(t-antes)/1000); antes=t; actualizar(dt); dibujar(); requestAnimationFrame(bucle); })();
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Bloques</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;margin:auto}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../comun/panico.js"></script>
+<script>
+// ===================== Pantalla verde =====================
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const COLS=10, FILAS=18, C=8, MX=4, MY=4;                 // tablero 10 x 18 casillas de 8
+const GW=MX+COLS*C+46, GH=MY*2+FILAS*C, PX=MX+COLS*C+6;  // PX: panel de la derecha
+const FONDO='#9fbf6b', TINTA='#23301a', TENUE='#8daa5d';
+let SC;
+function ajustar(){ SC=Math.max(0.5,Math.min(Panico.ancho()/GW,Panico.alto()/GH)); cv.width=GW*SC; cv.height=GH*SC;
+  cv.style.marginTop=Math.max(0,(Panico.alto()-cv.height)/2)+'px'; }
+addEventListener('resize',ajustar); ajustar();
+function r(x,y,w,h,c=TINTA){ ctx.fillStyle=c; ctx.fillRect(Math.round(x*SC),Math.round(y*SC),Math.ceil(w*SC),Math.ceil(h*SC)); }
+function texto(t,x,y,tam,alin='center',c=TINTA){ ctx.fillStyle=c; ctx.font=`bold ${tam*SC}px monospace`; ctx.textAlign=alin; ctx.textBaseline='middle'; ctx.fillText(t,x*SC,y*SC); }
+function casilla(x,y,c=TINTA){ r(x+0.5,y+0.5,C-1,C-1,c); r(x+2,y+2,C-4,C-4,FONDO); r(x+3,y+3,C-6,C-6,c); }
+
+let ac=null;
+function bip(f,d=0.05,tipo='square',vol=0.04){ if(Panico.activo)return;
+  try{ac=ac||new AudioContext();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();
+  o.type=tipo;o.frequency.value=f;g.gain.value=vol;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
+
+// ===================== Piezas (propias: de 2, 3 y 5 cuadros) =====================
+const PIEZAS=[
+  [[0,0],[1,0]],                       // dos
+  [[0,0],[1,0],[2,0]],                 // barra de tres
+  [[0,0],[0,1],[1,1]],                 // esquina
+  [[1,0],[0,1],[1,1],[2,1],[1,2]],     // cruz
+  [[0,0],[2,0],[0,1],[1,1],[2,1]],     // copa
+];
+const PESOS=[2,3,3,1,1];               // la cruz y la copa salen menos
+function sortear(){ let n=Math.random()*PESOS.reduce((a,b)=>a+b); for(let i=0;i<PESOS.length;i++){ n-=PESOS[i]; if(n<0) return i; } return 0; }
+function normalizar(p){ const mx=Math.min(...p.map(c=>c[0])), my=Math.min(...p.map(c=>c[1])); return p.map(([x,y])=>[x-mx,y-my]); }
+function girarPieza(p){ return normalizar(p.map(([x,y])=>[-y,x])); }
+
+// ===================== Estado =====================
+let estado='titulo', pausa=false, tablero, pieza, siguiente, px, py, reloj, puntos, lineas, nivel, borrando, record=+localStorage.getItem('bloques_record')||0;
+function empezar(){ tablero=Array.from({length:FILAS},()=>Array(COLS).fill(0)); puntos=0; lineas=0; nivel=1; reloj=0; borrando=null;
+  siguiente=sortear(); sacarPieza(); pausa=false; estado='jugar'; }
+function sacarPieza(){ pieza=PIEZAS[siguiente]; siguiente=sortear(); px=Math.floor((COLS-ancho(pieza))/2); py=0;
+  if(choca(pieza,px,py)){ estado='fin'; Panico.fin(); bip(110,0.7,'triangle',0.07);
+    if(puntos>record){ record=puntos; localStorage.setItem('bloques_record',record); } } }
+const ancho=p=>Math.max(...p.map(c=>c[0]))+1;
+function choca(p,x,y){ return p.some(([a,b])=>{ const cx=x+a, cy=y+b; return cx<0||cx>=COLS||cy>=FILAS||(cy>=0&&tablero[cy][cx]); }); }
+function mover(dx){ if(!jugable()) return; if(!choca(pieza,px+dx,py)){ px+=dx; bip(250,0.02,'square',0.02); } }
+function rotar(){ if(!jugable()) return; const g=girarPieza(pieza);
+  for(const k of [0,-1,1,-2,2]) if(!choca(g,px+k,py)){ pieza=g; px+=k; bip(400,0.03,'square',0.02); return; } }
+function bajar(){ if(!jugable()) return false; if(!choca(pieza,px,py+1)){ py++; return true; } fijar(); return false; }
+function soltar(){ if(!jugable()) return; let n=0; while(!choca(pieza,px,py+1)){ py++; n++; } puntos+=n; fijar(); }
+const jugable=()=>estado==='jugar'&&!pausa&&!borrando&&!Panico.activo;
+function fijar(){
+  for(const [a,b] of pieza) if(py+b>=0) tablero[py+b][px+a]=1;
+  bip(150,0.05,'square',0.04);
+  const llenas=[]; tablero.forEach((f,i)=>{ if(f.every(Boolean)) llenas.push(i); });
+  if(llenas.length){ borrando={filas:llenas,t:0.3}; bip(660,0.2,'triangle'); } else sacarPieza();
+  reloj=0;
+}
+function intervalo(){ return Math.max(0.08,0.75-(nivel-1)*0.07); }
+
+// ===================== Controles =====================
+addEventListener('keydown',e=>{
+  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if(estado!=='jugar'){ if(e.code==='Space'||e.code==='Enter') empezar(); }
+  else {
+    if(e.code==='ArrowLeft'||e.code==='KeyA') mover(-1);
+    if(e.code==='ArrowRight'||e.code==='KeyD') mover(1);
+    if(e.code==='ArrowUp'||e.code==='KeyW'||e.code==='KeyX') rotar();
+    if(e.code==='ArrowDown'||e.code==='KeyS'){ if(bajar()) puntos++; reloj=0; }
+    if(e.code==='Space') soltar();
+    if(e.code==='KeyP') pausa=!pausa;
+  }
+  if(e.code==='Backspace') Panico.ir('../index.html');
+});
+addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'&&estado!=='jugar') empezar(); });
+Panico.on(a=>{ if(a&&estado==='jugar') pausa=true; });
+// Teléfono: arrastrar a los lados mueve, tocar gira, deslizar rápido hacia abajo deja caer la pieza
+let accX=0, accY=0, cayo=false;
+Panico.gestos({
+  inicio(){ accX=accY=0; cayo=false; },
+  mover(dx,dy){ accX+=dx; accY+=dy;
+    while(accX>=24){ mover(1); accX-=24; } while(accX<=-24){ mover(-1); accX+=24; }
+    if(!cayo&&accY>70){ cayo=true; soltar(); } },
+  toque(){ if(estado==='jugar'){ if(pausa) pausa=false; else rotar(); } else if(Panico.puedeReiniciar()) empezar(); },
+});
+
+// ===================== Lógica =====================
+function actualizar(dt){
+  if(estado!=='jugar'||pausa||Panico.activo) return;
+  if(borrando){ borrando.t-=dt; if(borrando.t<=0){
+      const n=borrando.filas.length;
+      tablero=tablero.filter((f,i)=>!borrando.filas.includes(i));
+      while(tablero.length<FILAS) tablero.unshift(Array(COLS).fill(0));
+      puntos+=[0,10,30,60,100,150][n]*nivel; lineas+=n;
+      const nv=1+Math.floor(lineas/10); if(nv>nivel){ nivel=nv; bip(523,0.3,'triangle'); }
+      borrando=null; sacarPieza(); }
+    return; }
+  reloj+=dt; if(reloj>=intervalo()){ reloj=0; bajar(); }
+}
+
+// ===================== Dibujo =====================
+function dibujar(){
+  r(0,0,GW,GH,FONDO);
+  r(MX-2,MY-2,COLS*C+4,FILAS*C+4); r(MX-1,MY-1,COLS*C+2,FILAS*C+2,FONDO);
+  const caja=(t,v,y)=>{ texto(t,PX+19,y,5.5); r(PX,y+4,38,11); r(PX+1,y+5,36,9,FONDO); texto(String(v),PX+35,y+9.5,6.5,'right'); };
+  caja('PUNTOS',puntos||0,8); caja('LÍNEAS',lineas||0,32); caja('NIVEL',nivel||1,56); caja('RÉCORD',record,80);
+  texto('SIGUE',PX+19,108,5.5); r(PX,112,38,30); r(PX+1,113,36,28,FONDO);
+  if(estado==='titulo'){
+    for(let y=0;y<FILAS;y++) for(let x=0;x<COLS;x++) r(MX+x*C+3.5,MY+y*C+3.5,1,1,TENUE);
+    texto('BLOQUES',MX+COLS*C/2,40,11);
+    const t=Panico.tactil;
+    texto(t?'Toca para jugar':'ESPACIO para jugar',MX+COLS*C/2,60,5.5);
+    [t?'arrastra: mover':'← →: mover', t?'toca: girar':'↑: girar', t?'desliza abajo: soltar':'↓: bajar · ESPACIO: soltar', t?'':'P: pausa']
+      .forEach((l,i)=>texto(l,MX+COLS*C/2,76+i*9,4.6));
+    texto('llena filas para borrarlas',MX+COLS*C/2,120,4.6);
+    return;
+  }
+  const sig=PIEZAS[siguiente], aw=ancho(sig), ah=Math.max(...sig.map(c=>c[1]))+1, k=0.75;
+  for(const [a,b] of sig){ const x=PX+19-aw*C*k/2+a*C*k, y=127-ah*C*k/2+b*C*k; r(x+0.5,y+0.5,C*k-1,C*k-1); }
+  for(let y=0;y<FILAS;y++) for(let x=0;x<COLS;x++){
+    if(tablero[y][x]){ const parpadea=borrando&&borrando.filas.includes(y)&&(Date.now()/60|0)%2; if(!parpadea) casilla(MX+x*C,MY+y*C); }
+    else r(MX+x*C+3.5,MY+y*C+3.5,1,1,TENUE);
+  }
+  if(!borrando&&estado==='jugar'){
+    let sy=py; while(!choca(pieza,px,sy+1)) sy++;          // sombra: dónde va a caer
+    for(const [a,b] of pieza) if(sy+b>=0) r(MX+(px+a)*C+1.5,MY+(sy+b)*C+1.5,C-3,C-3,TENUE);
+    for(const [a,b] of pieza) if(py+b>=0) casilla(MX+(px+a)*C,MY+(py+b)*C);
+  }
+  const cx=MX+COLS*C/2;
+  if(pausa){ r(MX,62,COLS*C,18,FONDO); r(MX,62,COLS*C,1); r(MX,79,COLS*C,1); texto(Panico.tactil?'PAUSA · toca':'PAUSA · P',cx,71,6.5); }
+  if(estado==='fin'){ r(MX,58,COLS*C,26,FONDO); r(MX,58,COLS*C,1); r(MX,83,COLS*C,1);
+    texto('SE LLENÓ',cx,66,8); texto(Panico.tactil?'toca para reintentar':'ESPACIO reintentar',cx,77,5); }
+}
+
+let antes=performance.now();
+(function bucle(t=antes){ const dt=Math.min(0.05,(t-antes)/1000); antes=t; actualizar(dt); dibujar(); requestAnimationFrame(bucle); })();
+</script>
+</body>
+</html>
