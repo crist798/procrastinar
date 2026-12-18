@@ -18,6 +18,7 @@ Minijuegos retro para matar el tiempo en el trabajo, en clase o donde sea que *d
 | **Invasores (franja)** | Lo mismo, pero en una franja finita pegada a la barra de tareas |
 | **Serpiente** | Come, crece y no te muerdas la cola |
 | **Ladrillos** | Rompe la pared con la pelota |
+| **Carretera** | Esquiva los carros cambiando de carril; cada 5 que rebasas ganas un salto para volar por encima |
 | **Luchitas** | Peleas 1 contra 1 a 2 rondas ganadas, contra la compu o contra un amigo en el mismo teclado |
 
 ## 🚨 Botón del pánico
@@ -42,6 +43,7 @@ Abre el [enlace para jugar en línea](https://crist798.github.io/procrastinar/).
 | **Serpiente** | Desliza el dedo para girar |
 | **Ladrillos** | Arrastra para mover la pala, toca para lanzar |
 | **Invasores** | Arrastra para mover la nave, toca o deja el dedo puesto para disparar |
+| **Carretera** | Desliza a los lados para cambiar de carril, toca para saltar |
 | **Luchitas** | Botones en pantalla, contra la compu. Mejor con el teléfono acostado |
 
 Los botones de la esquina son **menú**, **pausa** y **pánico** (el de la hoja). Para quitar el disfraz, toca **3 veces seguidas la barra gris de abajo** del Bloc de notas. Invasores (franja) y el modo de dos jugadores son solo para computadora.

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Carretera</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;margin:auto}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../comun/panico.js"></script>
+<script>
+// ===================== Pantalla =====================
+// Pista de 3 carriles a la izquierda y panel a la derecha (en coordenadas de juego)
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const GW=184, GH=240, PISTA_X=10, CARRIL=40, PISTA_W=CARRIL*3, PANEL_X=PISTA_X+PISTA_W+8;
+const CENTROS=[0,1,2].map(i=>PISTA_X+CARRIL*i+CARRIL/2);
+let SC;
+function ajustar(){ SC=Math.max(0.5,Math.min(Panico.ancho()/GW,Panico.alto()/GH)); cv.width=GW*SC; cv.height=GH*SC;
+  cv.style.marginTop=Math.max(0,(Panico.alto()-cv.height)/2)+'px'; }
+addEventListener('resize',ajustar); ajustar();
+function r(x,y,w,h,c){ ctx.fillStyle=c; ctx.fillRect(Math.round(x*SC),Math.round(y*SC),Math.ceil(w*SC),Math.ceil(h*SC)); }
+function texto(t,x,y,tam,color='#fff',alin='center'){ ctx.fillStyle=color; ctx.font=`bold ${tam*SC}px monospace`;
+  ctx.textAlign=alin; ctx.textBaseline='middle'; ctx.fillText(t,x*SC,y*SC); }
+
+// ===================== Sonido =====================
+let ac=null;
+function bip(f,d=0.06,tipo='square',vol=0.04){ if(Panico.activo)return;
+  try{ac=ac||new AudioContext();if(ac.state==='suspended')ac.resume();const o=ac.createOscillator(),g=ac.createGain();
+  o.type=tipo;o.frequency.value=f;g.gain.value=vol;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){} }
+
+// ===================== Estado =====================
+// SALTO: cada carro que rebasas llena una rayita de la barra; con 5 rayitas ganas un salto (máximo 3).
+// Al saltar, tu carro vuela por encima de los demás durante un momento.
+const RAYAS=5, MAX_SALTOS=3, DURA_SALTO=0.9;
+let estado='titulo', pausa=false, carril, xJugador, carros, puntos, nivel, barra, saltos, salto, rayas, espera, choque,
+    record=+localStorage.getItem('carretera_record')||0;
+const COLORES=['#e8322a','#2fbf4a','#2f7de8','#f0c419','#b04ad8','#f07a1a'];
+
+function empezar(){ carril=1; xJugador=CENTROS[1]; carros=[]; puntos=0; nivel=1; barra=0; saltos=1; salto=0;
+  rayas=0; espera=0.6; choque=null; pausa=false; estado='jugar'; }
+function velocidad(){ return 80+nivel*14; }                // qué tan rápido pasa la carretera
+function mover(d){ if(estado!=='jugar'||pausa) return; const n=Math.max(0,Math.min(2,carril+d)); if(n!==carril){ carril=n; bip(300,0.03); } }
+function saltar(){ if(estado!=='jugar'||pausa||salto>0||saltos<=0) return; saltos--; salto=DURA_SALTO; bip(500,0.25,'triangle',0.05); }
+
+// ===================== Controles =====================
+addEventListener('keydown',e=>{
+  if(['Space','ArrowUp','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if(estado!=='jugar'){ if(e.code==='Space'||e.code==='Enter') empezar(); }
+  else {
+    if(e.code==='ArrowLeft'||e.code==='KeyA') mover(-1);
+    if(e.code==='ArrowRight'||e.code==='KeyD') mover(1);
+    if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW') saltar();
+    if(e.code==='KeyP') pausa=!pausa;
+  }
+  if(e.code==='Backspace') Panico.ir('../index.html');
+});
+addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'&&estado!=='jugar') empezar(); });
+Panico.on(a=>{ if(a&&estado==='jugar') pausa=true; });
+// Teléfono: deslizar a los lados cambia de carril (se puede seguir deslizando), tocar salta
+let acumulado=0;
+Panico.gestos({
+  inicio(){ acumulado=0; },
+  mover(dx){ acumulado+=dx; if(Math.abs(acumulado)>=26){ mover(Math.sign(acumulado)); acumulado=0; } },
+  toque(){ if(estado==='jugar'){ if(pausa) pausa=false; else saltar(); } else if(Panico.puedeReiniciar()) empezar(); },
+});
+
+// ===================== Lógica =====================
+function nuevoCarro(){
+  const libres=[0,1,2].filter(c=>!carros.some(o=>o.carril===c&&o.y<60));
+  // nunca tapar los 3 carriles a la vez: siempre queda un hueco
+  const ocupadosCerca=new Set(carros.filter(o=>o.y<70).map(o=>o.carril));
+  const opciones=libres.filter(c=>{ const s=new Set(ocupadosCerca); s.add(c); return s.size<3; });
+  if(!opciones.length) return;
+  const c=opciones[Math.random()*opciones.length|0];
+  carros.push({carril:c, y:-30, color:COLORES[Math.random()*COLORES.length|0], lento:0.45+Math.random()*0.25, contado:false});
+}
+function actualizar(dt){
+  if(estado==='fin'&&choque){ choque.t+=dt; }
+  if(estado!=='jugar'||pausa||Panico.activo) return;
+  const v=velocidad();
+  rayas=(rayas+v*dt)%24;
+  xJugador+=(CENTROS[carril]-xJugador)*Math.min(1,dt*14);
+  if(salto>0) salto=Math.max(0,salto-dt);
+  espera-=dt;
+  if(espera<=0){ nuevoCarro(); espera=Math.max(0.35,(1.1-nivel*0.07))*(0.7+Math.random()*0.6); }
+  for(const o of carros){
+    o.y+=v*o.lento*dt;
+    if(!o.contado&&o.y>212){ o.contado=true; puntos++; barra++;
+      if(barra>=RAYAS){ barra=0; if(saltos<MAX_SALTOS){ saltos++; bip(880,0.15,'triangle'); } }
+      const n=1+Math.floor(puntos/10); if(n>nivel){ nivel=n; bip(523,0.3,'triangle'); } }
+    // choque: solo si no está volando
+    if(salto<=0&&Math.abs(CENTROS[o.carril]-xJugador)<15&&Math.abs(o.y-200)<25){
+      estado='fin'; Panico.fin(); choque={x:xJugador,y:200,t:0}; bip(90,0.6,'sawtooth',0.08);
+      if(puntos>record){ record=puntos; localStorage.setItem('carretera_record',record); } return;
+    }
+  }
+  carros=carros.filter(o=>o.y<GH+30);
+}
+
+// ===================== Dibujo =====================
+// Carro visto desde arriba, centrado en (x,y), de 16 x 26
+function carro(x,y,color,yo,esc=1){
+  const R=(dx,dy,w,h,c)=>r(x+dx*esc,y+dy*esc,w*esc,h*esc,c);
+  R(-9,-10,3,6,'#111'); R(6,-10,3,6,'#111'); R(-9,5,3,6,'#111'); R(6,5,3,6,'#111');   // llantas
+  R(-7,-13,14,26,color);                                                              // carrocería
+  R(-5,-8,10,5,'#bfe3ff'); R(-5,6,10,4,'#8fb3cf');                                     // vidrios
+  R(-5,-3,10,9,yo?'#333':'rgba(0,0,0,.22)');                                           // techo
+  if(yo){ R(-1,-13,2,26,'#fff'); R(-6,-13,3,2,'#ffef8a'); R(3,-13,3,2,'#ffef8a'); }    // franja y luces
+  else { R(-6,11,3,2,'#ff5a4a'); R(3,11,3,2,'#ff5a4a'); }                              // luces traseras
+}
+function panel(){
+  const x=PANEL_X, w=GW-PANEL_X-4, cx=x+w/2;
+  r(x-4,0,GW-x+4,GH,'#000');
+  // bandera a cuadros (dibujo propio)
+  for(let f=0;f<5;f++) for(let c=0;c<6;c++) r(x+c*w/6,6+f*w/6,w/6,w/6,(f+c)%2?'#fff':'#222');
+  const caja=(t,val,y)=>{ texto(t,cx,y,8); r(x,y+7,w,14,'#d9a21b'); r(x+1.5,y+8.5,w-3,11,'#000'); texto(String(val),x+w-4,y+14.5,9,'#fff','right'); };
+  caja('PUNTOS',puntos||0,52); caja('NIVEL',nivel||1,86); caja('RÉCORD',record,120);
+  // barra de salto
+  texto('SALTO',cx,156,8,'#ffd23f'); r(x,163,w,16,'#d9a21b'); r(x+1.5,164.5,w-3,13,'#000');
+  for(let i=0;i<RAYAS;i++){ const h=3+i*1.8; r(x+4+i*5,175-h,3.5,h,i<(barra||0)?'#ff3b30':'#555'); }
+  texto(String(saltos??1),x+w-4,171,9,'#fff','right');
+  if(!Panico.tactil){ texto('← → carril',cx,198,5.5,'#888'); texto('ESPACIO salto',cx,207,5.5,'#888'); texto('P pausa',cx,216,5.5,'#888'); }
+}
+function dibujar(){
+  r(0,0,GW,GH,'#000');
+  r(0,0,PISTA_X,GH,'#69d66a'); r(PISTA_X+PISTA_W,0,8,GH,'#69d66a');
+  r(PISTA_X,0,PISTA_W,GH,'#8a8a8a'); r(PISTA_X,0,2,GH,'#5d5d5d'); r(PISTA_X+PISTA_W-2,0,2,GH,'#5d5d5d');
+  const off=estado==='jugar'||estado==='fin'?rayas:0;
+  for(let i=1;i<3;i++) for(let y=-24+off;y<GH;y+=24) r(PISTA_X+CARRIL*i-1.5,y,3,13,'#fff');
+  panel();
+  if(estado==='titulo'){
+    r(PISTA_X,60,PISTA_W,110,'rgba(0,0,0,.65)');
+    texto('CARRETERA',PISTA_X+PISTA_W/2,82,15,'#ffd23f');
+    texto(Panico.tactil?'Toca para jugar':'ESPACIO para jugar',PISTA_X+PISTA_W/2,108,8);
+    texto(Panico.tactil?'desliza: cambiar carril':'← → cambiar de carril',PISTA_X+PISTA_W/2,126,6,'#ccc');
+    texto(Panico.tactil?'toca: saltar':'ESPACIO saltar',PISTA_X+PISTA_W/2,138,6,'#ccc');
+    texto('5 carros rebasados = 1 salto',PISTA_X+PISTA_W/2,152,5.5,'#ffb37a');
+    carro(CENTROS[1],200,'#222',true); return;
+  }
+  for(const o of carros) carro(CENTROS[o.carril],o.y,o.color,false);
+  if(salto>0){ // vuela: sombra abajo y carro más grande
+    const k=Math.sin(Math.PI*(1-salto/DURA_SALTO)); r(xJugador-7,188,14,26,'rgba(0,0,0,.35)');
+    carro(xJugador,200-k*8,'#222',true,1+k*0.35);
+  } else carro(xJugador,200,'#222',true);
+  if(choque){ const t=choque.t; for(let i=0;i<10;i++){ const a=i*0.63, d=6+t*40;
+    r(choque.x+Math.cos(a)*d-2,choque.y+Math.sin(a)*d-2,4,4,i%2?'#ffd23f':'#ff3b30'); } }
+  const mx=PISTA_X+PISTA_W/2;
+  if(pausa){ r(PISTA_X,100,PISTA_W,26,'rgba(0,0,0,.7)'); texto(Panico.tactil?'PAUSA · toca':'PAUSA · P',mx,113,9,'#ffd23f'); }
+  if(estado==='fin'){ r(PISTA_X,88,PISTA_W,44,'rgba(0,0,0,.75)'); texto('¡CHOQUE!',mx,102,12,'#ff3b30');
+    texto(Panico.tactil?'toca para reintentar':'ESPACIO reintentar',mx,120,7); }
+}
+
+let antes=performance.now();
+(function bucle(t=antes){ const dt=Math.min(0.05,(t-antes)/1000); antes=t; actualizar(dt); dibujar(); requestAnimationFrame(bucle); })();
+</script>
+</body>
+</html>
